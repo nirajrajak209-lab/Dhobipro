@@ -1823,14 +1823,19 @@
       renderAll();
     }
 
-    function logoutUser() {
+    async function logoutUser() {
       safeLSRemove(LS_SESSION);
+      safeLSRemove('dhobipro_v2_cloud_user');
+      if (fbUnsubSnap) { try { fbUnsubSnap(); } catch (e) {} fbUnsubSnap = null; }
+      if (fbAuthMod && fbAuthMod.auth) {
+        try { await fbAuthMod.signOut(fbAuthMod.auth); } catch (e) {}
+      }
       currentUser = null;
       document.getElementById('appShell').classList.add('hidden');
       document.getElementById('authScreen').classList.remove('hidden');
       document.getElementById('loginPin').value = '';
       renderSavedAccounts();
-      showToast('App locked safely! Dobara login karne par aapka sara data milega.');
+      showToast('Signed out safely! Dobara login karne par aapka sara data milega.');
     }
 
     function openChangePinModal() {
@@ -3047,45 +3052,63 @@
     }
 
     // Google Gmail Sign-In handler (activates live with Firebase config)
+    async function initFirebaseModules() {
+      const fb = SITE_CONFIG.firebase;
+      if (!fb || !fb.enabled || !fb.apiKey) return false;
+      if (fbAppReady) return true;
+      const [{ initializeApp }, authPkg, fsPkg] = await Promise.all([
+        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js'),
+        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js'),
+        import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js')
+      ]);
+      const app = initializeApp(fb);
+      const auth = authPkg.getAuth(app);
+      try {
+        await authPkg.setPersistence(auth, authPkg.browserLocalPersistence);
+      } catch (e) {}
+      fbAuthMod = { ...authPkg, auth };
+      fbDbMod = { ...fsPkg, db: fsPkg.getFirestore(app) };
+      fbAppReady = true;
+      return true;
+    }
+
+    let fbUnsubSnap = null;
+
+    async function activateCloudUser(u, showWelcome = false) {
+      currentUser = {
+        uid: 'fb_' + u.uid,
+        name: u.displayName || 'Gmail User',
+        business: 'DhobiPro Cloud Account',
+        identifier: u.email || u.phoneNumber || 'Google Account',
+        recoveryKey: 'GOOGLE-AUTH',
+        isCloud: true
+      };
+      safeLSSet(LS_SESSION, currentUser.uid);
+      safeLSSet('dhobipro_v2_cloud_user', currentUser);
+      await syncFromFirestore(u.uid);
+      enterApp();
+      if (showWelcome) {
+        confettiBurst();
+        showToast(`Cloud synced! Welcome ${currentUser.name}`);
+      }
+    }
+
     async function handleGoogleSignIn() {
       playSound('pop');
-      const fb = SITE_CONFIG.firebase;
-      if (!fb || !fb.enabled || !fb.apiKey) {
-        openConfirmModal(
-          'Connect Free Cloud Sync',
-          'Real Google Gmail login & cross-device sync ke liye Firebase keys admin-config.json me dalni hoti hain (5-min free setup — FIREBASE_SETUP_GUIDE.md dekhein). Abhi aap apna Local Encrypted Vault Account bana kar use kar sakte hain!',
-          () => setAuthMode('register'),
-          { icon: '☁️' }
-        );
-        return;
-      }
       try {
-        if (!fbAppReady) {
-          const [{ initializeApp }, authPkg, fsPkg] = await Promise.all([
-            import('https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js'),
-            import('https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js'),
-            import('https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js')
-          ]);
-          const app = initializeApp(fb);
-          fbAuthMod = { ...authPkg, auth: authPkg.getAuth(app) };
-          fbDbMod = { ...fsPkg, db: fsPkg.getFirestore(app) };
-          fbAppReady = true;
+        const ready = await initFirebaseModules();
+        if (!ready) {
+          openConfirmModal(
+            'Connect Free Cloud Sync',
+            'Real Google Gmail login & cross-device sync ke liye Firebase keys admin-config.json me dalni hoti hain.',
+            () => setAuthMode('register'),
+            { icon: '☁️' }
+          );
+          return;
         }
         const provider = new fbAuthMod.GoogleAuthProvider();
         const cred = await fbAuthMod.signInWithPopup(fbAuthMod.auth, provider);
-        const u = cred.user;
-        currentUser = {
-          uid: 'fb_' + u.uid,
-          name: u.displayName || 'Gmail User',
-          business: 'DhobiPro Cloud Account',
-          identifier: u.email,
-          recoveryKey: 'GOOGLE-AUTH',
-          isCloud: true
-        };
-        await syncFromFirestore(u.uid);
-        enterApp();
-        confettiBurst();
-        showToast(`Cloud synced! Welcome ${currentUser.name}`);
+        await activateCloudUser(cred.user, true);
       } catch (err) {
         console.error(err);
         showToast('Google Sign-In cancel hua ya domain Firebase me add nahi hai.');
@@ -3094,23 +3117,33 @@
 
     async function syncFromFirestore(fbUid) {
       if (!fbDbMod) return;
+      const cacheKey = getVaultKey('fb_' + fbUid);
       try {
         const ref = fbDbMod.doc(fbDbMod.db, 'users', fbUid, 'vault', 'main');
         const snap = await fbDbMod.getDoc(ref);
         if (snap.exists()) {
           vault = snap.data();
         } else {
-          vault = createEmptyVault(currentUser);
+          const cached = safeLSGet(cacheKey, null);
+          vault = cached || createEmptyVault(currentUser);
           await fbDbMod.setDoc(ref, vault);
         }
-        fbDbMod.onSnapshot(ref, (liveSnap) => {
+        safeLSSet(cacheKey, vault);
+        idbSet(cacheKey, vault);
+        if (fbUnsubSnap) { try { fbUnsubSnap(); } catch (e) {} }
+        fbUnsubSnap = fbDbMod.onSnapshot(ref, (liveSnap) => {
           if (liveSnap.exists()) {
             vault = liveSnap.data();
+            safeLSSet(cacheKey, vault);
+            idbSet(cacheKey, vault);
             updateSyncUI('synced', 'Cloud Live');
             renderAll();
           }
         });
-      } catch (e) {}
+      } catch (e) {
+        const cached = safeLSGet(cacheKey, null);
+        vault = cached || createEmptyVault(currentUser);
+      }
     }
 
     // Hook cloud write on persistVault when signed in with Firebase
@@ -3146,6 +3179,35 @@
           sb.textContent = soundEnabled ? 'ON' : 'OFF';
           sb.className = soundEnabled ? 'px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-extrabold' : 'px-3 py-1 rounded-full bg-slate-200 text-slate-600 text-xs font-extrabold';
         }
+      }
+
+      // Auto-resume persistent Firebase Google session so user never has to log in again until Logout
+      if (SITE_CONFIG.firebase && SITE_CONFIG.firebase.enabled && SITE_CONFIG.firebase.apiKey) {
+        try {
+          const cachedCloudUser = safeLSGet('dhobipro_v2_cloud_user', null);
+          const sessionUidCheck = safeLSGet(LS_SESSION, null);
+          if (cachedCloudUser && sessionUidCheck === cachedCloudUser.uid) {
+            currentUser = cachedCloudUser;
+            const cachedVault = safeLSGet(getVaultKey(cachedCloudUser.uid), null);
+            vault = cachedVault || createEmptyVault(cachedCloudUser);
+            enterApp();
+            updateSyncUI('syncing', 'Syncing Cloud...');
+          }
+          const ready = await initFirebaseModules();
+          if (ready) {
+            fbAuthMod.onAuthStateChanged(fbAuthMod.auth, async (fbUser) => {
+              if (fbUser) {
+                if (!currentUser || currentUser.uid !== 'fb_' + fbUser.uid) {
+                  await activateCloudUser(fbUser, false);
+                } else {
+                  await syncFromFirestore(fbUser.uid);
+                  updateSyncUI('synced', 'Cloud Live');
+                }
+              }
+            });
+            if (cachedCloudUser && sessionUidCheck === cachedCloudUser.uid) return;
+          }
+        } catch (e) {}
       }
 
       const sessionUid = safeLSGet(LS_SESSION, null);
