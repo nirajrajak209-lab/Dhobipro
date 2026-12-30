@@ -15,6 +15,27 @@
   <meta name="description" content="DhobiPro — Professional Hotel Laundry Manager, Multi-Month Billing, Cloud & Vault Security, Installable App." />
   <title>DhobiPro Pro — Hotel Laundry & Billing Manager</title>
 
+  <!-- Zero-Flash Instant Session & Theme Restore (runs before first paint) -->
+  <style id="zeroFlashStyle">
+    html.is-logged-in #authScreen { display: none !important; }
+    html.is-logged-in #appShell { display: flex !important; }
+  </style>
+  <script>
+    (function () {
+      try {
+        var s = localStorage.getItem('dhobipro_v2_session');
+        if (s && s !== 'null' && s !== '""') {
+          document.documentElement.classList.add('is-logged-in');
+        }
+        var pRaw = localStorage.getItem('dhobipro_v2_prefs');
+        if (pRaw) {
+          var p = JSON.parse(pRaw);
+          if (p && p.dark) document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script>
@@ -1806,6 +1827,7 @@
     }
 
     function enterApp() {
+      document.documentElement.classList.add('is-logged-in');
       document.getElementById('authScreen').classList.add('hidden');
       document.getElementById('appShell').classList.remove('hidden');
 
@@ -1831,6 +1853,7 @@
         try { await fbAuthMod.signOut(fbAuthMod.auth); } catch (e) {}
       }
       currentUser = null;
+      document.documentElement.classList.remove('is-logged-in');
       document.getElementById('appShell').classList.add('hidden');
       document.getElementById('authScreen').classList.remove('hidden');
       document.getElementById('loginPin').value = '';
@@ -3029,26 +3052,38 @@
 
     async function loadAdminConfig() {
       if (!location.protocol.startsWith('http')) { applySiteConfig(SITE_CONFIG); return; }
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
       try {
-        const res = await fetch('./admin-config.json?t=' + Date.now(), { cache: 'no-store' });
+        const res = await fetch('./admin-config.json?t=' + Date.now(), {
+          cache: 'no-store',
+          signal: ctrl ? ctrl.signal : undefined
+        });
         if (res.ok) {
           const data = await res.json();
           applySiteConfig(data);
+          if (data && data.firebase && data.firebase.enabled && data.firebase.apiKey) {
+            safeLSSet('dhobipro_v2_cached_fb_cfg', data.firebase);
+          }
         }
       } catch (e) {
         applySiteConfig(SITE_CONFIG);
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     }
 
     // Dynamic accent switcher for user Settings
-    function setUserAccent(accentKey) {
+    function setUserAccent(accentKey, silent = false) {
       const grad = ACCENT_GRADIENTS[accentKey] || ACCENT_GRADIENTS.ocean;
       document.querySelectorAll('.hero-mesh').forEach(el => { el.style.background = grad; el.style.backgroundSize = '220% 220%'; });
       const p = safeLSGet(LS_PREFS, {}) || {};
       p.accent = accentKey;
       safeLSSet(LS_PREFS, p);
-      playSound('pop');
-      showToast('Theme color updated!');
+      if (!silent) {
+        playSound('pop');
+        showToast('Theme color updated!');
+      }
     }
 
     // Google Gmail Sign-In handler (activates live with Firebase config)
@@ -3163,36 +3198,80 @@
     // BOOTSTRAP
     // ---------------------------------------------------
     window.addEventListener('DOMContentLoaded', async () => {
-      await openIDB();
-      await loadAdminConfig();
-      const savedP = safeLSGet(LS_PREFS, null);
-      if (savedP && savedP.accent) setUserAccent(savedP.accent);
+      // STEP 1: Apply preferences immediately (0ms, no network wait)
       const prefs = safeLSGet(LS_PREFS, null);
       if (prefs) {
         currentLang = prefs.lang || 'hinglish';
         darkMode = !!prefs.dark;
         soundEnabled = prefs.sound !== false;
         document.documentElement.classList.toggle('dark', darkMode);
-        document.getElementById('themeIcon').textContent = darkMode ? '☀️' : '🌙';
+        const ti = document.getElementById('themeIcon');
+        if (ti) ti.textContent = darkMode ? '☀️' : '🌙';
         const sb = document.getElementById('soundToggleBtn');
         if (sb) {
           sb.textContent = soundEnabled ? 'ON' : 'OFF';
           sb.className = soundEnabled ? 'px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-xs font-extrabold' : 'px-3 py-1 rounded-full bg-slate-200 text-slate-600 text-xs font-extrabold';
         }
+        if (prefs.accent) setUserAccent(prefs.accent, true);
       }
 
-      // Auto-resume persistent Firebase Google session so user never has to log in again until Logout
+      // STEP 2: Restore logged-in user dashboard INSTANTLY from localStorage BEFORE any network/IDB await
+      const sessionUid = safeLSGet(LS_SESSION, null);
+      const cachedCloudUser = safeLSGet('dhobipro_v2_cloud_user', null);
+      let restoredImmediately = false;
+
+      if (cachedCloudUser && sessionUid === cachedCloudUser.uid) {
+        currentUser = cachedCloudUser;
+        vault = safeLSGet(getVaultKey(cachedCloudUser.uid), null) || createEmptyVault(cachedCloudUser);
+        enterApp();
+        updateSyncUI('syncing', 'Syncing Cloud...');
+        restoredImmediately = true;
+      } else if (sessionUid) {
+        const localUsers = safeLSGet(LS_USERS, []);
+        const matchedLocal = localUsers.find(u => u.uid === sessionUid);
+        if (matchedLocal) {
+          currentUser = matchedLocal;
+          vault = safeLSGet(getVaultKey(matchedLocal.uid), null) || createEmptyVault(matchedLocal);
+          enterApp();
+          restoredImmediately = true;
+        }
+      } else {
+        document.documentElement.classList.remove('is-logged-in');
+      }
+
+      // Hydrate cached Firebase config immediately so cloud sync starts fast
+      const cachedFbCfg = safeLSGet('dhobipro_v2_cached_fb_cfg', null);
+      if (cachedFbCfg && cachedFbCfg.enabled && cachedFbCfg.apiKey && (!SITE_CONFIG.firebase || !SITE_CONFIG.firebase.enabled)) {
+        SITE_CONFIG.firebase = cachedFbCfg;
+      }
+
+      // STEP 3: Open IndexedDB & fetch admin-config.json in background without blocking the UI
+      openIDB().then(async () => {
+        if (!restoredImmediately && sessionUid) {
+          const idbUsers = await idbGet(LS_USERS);
+          const matched = idbUsers ? idbUsers.find(u => u.uid === sessionUid) : null;
+          if (matched) {
+            currentUser = matched;
+            await loadUserVault(matched);
+            enterApp();
+            return;
+          }
+          // Invalid/stale session — safely fall back to login screen
+          document.documentElement.classList.remove('is-logged-in');
+          safeLSRemove(LS_SESSION);
+          renderSavedAccounts();
+        }
+      }).catch(() => {});
+
+      const configPromise = loadAdminConfig();
+      if (!restoredImmediately && !sessionUid) {
+        renderSavedAccounts();
+      }
+
+      // STEP 4: Attach Firebase persistent Google Auth watcher (auto-resume + live Firestore sync)
+      await configPromise;
       if (SITE_CONFIG.firebase && SITE_CONFIG.firebase.enabled && SITE_CONFIG.firebase.apiKey) {
         try {
-          const cachedCloudUser = safeLSGet('dhobipro_v2_cloud_user', null);
-          const sessionUidCheck = safeLSGet(LS_SESSION, null);
-          if (cachedCloudUser && sessionUidCheck === cachedCloudUser.uid) {
-            currentUser = cachedCloudUser;
-            const cachedVault = safeLSGet(getVaultKey(cachedCloudUser.uid), null);
-            vault = cachedVault || createEmptyVault(cachedCloudUser);
-            enterApp();
-            updateSyncUI('syncing', 'Syncing Cloud...');
-          }
           const ready = await initFirebaseModules();
           if (ready) {
             fbAuthMod.onAuthStateChanged(fbAuthMod.auth, async (fbUser) => {
@@ -3205,28 +3284,9 @@
                 }
               }
             });
-            if (cachedCloudUser && sessionUidCheck === cachedCloudUser.uid) return;
           }
         } catch (e) {}
       }
-
-      const sessionUid = safeLSGet(LS_SESSION, null);
-      if (sessionUid) {
-        
-        let users = safeLSGet(LS_USERS, []);
-        if (!users.length) {
-          const idbUsers = await idbGet(LS_USERS);
-          if (idbUsers) users = idbUsers;
-        }
-        const matched = users.find(u => u.uid === sessionUid);
-        if (matched) {
-          currentUser = matched;
-          await loadUserVault(matched);
-          enterApp();
-          return;
-        }
-      }
-      renderSavedAccounts();
     });
   </script>
 </body>
