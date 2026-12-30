@@ -1,6 +1,6 @@
 {
   "version": "4.0.0",
-  "updatedAt": "2026-12-30T12:55:00+05:30",
+  "updatedAt": "2026-12-30T16:40:00+05:30",
   "site": {
     "brandName": "DhobiPro",
     "brandBadge": "PRO",
@@ -13,7 +13,7 @@
   "announcement": {
     "enabled": true,
     "type": "info",
-    "text": "Welcome to DhobiPro Pro v4! Aapka data ab auto-backup & cloud sync ready hai."
+    "text": "DhobiPro Cloud Sync Live! Google Gmail se login karein aur apna data permanently safe rakhein."
   },
   "maintenance": {
     "enabled": false,
@@ -37,12 +37,12 @@
     { "id": "blanket", "name": "Blanket", "hindi": "कंबल", "rate": 40, "icon": "🧣", "order": 6 }
   ],
   "firebase": {
-    "enabled": false,
-    "apiKey": "",
-    "authDomain": "",
-    "projectId": "",
-    "storageBucket": "",
-    "messagingSenderId": "",
-    "appId": ""
+    "enabled": true,
+    "apiKey": "AIzaSyDpjkrmPLfvJg7sW3eR3hgk1qtLVVV86xQ",
+    "authDomain": "dhobipro-2929a.firebaseapp.com",
+    "projectId": "dhobipro-2929a",
+    "storageBucket": "dhobipro-2929a.firebasestorage.app",
+    "messagingSenderId": "278201019374",
+    "appId": "1:278201019374:web:38c14c39c405afd14bbcff"
   }
 }
