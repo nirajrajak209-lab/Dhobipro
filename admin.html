@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DhobiPro Pro — Admin Control Panel</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 55%, #0c4a6e 100%);
+      color: #f8fafc;
+    }
+    .glass {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+  </style>
+</head>
+<body class="min-h-screen p-4 sm:p-8">
+  <div class="max-w-4xl mx-auto space-y-6">
+    <!-- Header -->
+    <div class="glass rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xl">
+      <div>
+        <span class="px-2.5 py-1 rounded-full bg-amber-400/20 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider">Owner Admin Studio</span>
+        <h1 class="text-2xl font-extrabold mt-2 tracking-tight">DhobiPro Admin Panel</h1>
+        <p class="text-xs text-slate-300 mt-1">Yahan se aap poori website ka branding, rates, announcement, aur cloud login control kar sakte hain.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <label class="cursor-pointer px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/15">
+          📂 Load JSON
+          <input type="file" accept=".json" onchange="loadConfigFile(event)" class="hidden" />
+        </label>
+        <button onclick="downloadConfig()" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow-lg">
+          ⬇ Download admin-config.json
+        </button>
+      </div>
+    </div>
+
+    <!-- Status Banner -->
+    <div id="statusMsg" class="hidden rounded-2xl px-4 py-3 text-xs font-bold bg-emerald-500/20 border border-emerald-400/40 text-emerald-200"></div>
+
+    <!-- Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <!-- Site Branding -->
+      <section class="glass rounded-3xl p-5 space-y-3.5">
+        <h2 class="text-sm font-extrabold uppercase tracking-wider text-sky-300">1. Website Branding & Support</h2>
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="block text-[11px] font-semibold text-slate-300 mb-1">Brand Name</label>
+            <input id="brandName" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-sm font-semibold" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-300 mb-1">Badge</label>
+            <input id="brandBadge" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-sm font-semibold" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-300 mb-1">Tagline</label>
+          <input id="tagline" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-sm" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-300 mb-1">Theme Accent</label>
+            <select id="accentColor" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-sm font-semibold">
+              <option value="ocean">Ocean Blue (Logo Match)</option>
+              <option value="royal">Royal Indigo</option>
+              <option value="emerald">Emerald Green</option>
+              <option value="sunset">Sunset Amber</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-300 mb-1">Currency Symbol</label>
+            <input id="currencySymbol" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-sm font-semibold" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-300 mb-1">Support Phone</label>
+            <input id="supportPhone" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-300 mb-1">WhatsApp (digits only)</label>
+            <input id="supportWhatsApp" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-xs" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Announcement & Maintenance -->
+      <section class="glass rounded-3xl p-5 space-y-3.5">
+        <h2 class="text-sm font-extrabold uppercase tracking-wider text-amber-300">2. Live Banner & Maintenance</h2>
+        <label class="flex items-center justify-between p-3 rounded-xl bg-slate-900/70 border border-slate-700/70 cursor-pointer">
+          <span class="text-xs font-bold">Show Top Announcement Banner</span>
+          <input id="annEnabled" type="checkbox" class="w-4 h-4 accent-emerald-400" />
+        </label>
+        <input id="annText" placeholder="Banner text..." class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-xs" />
+        <label class="flex items-center justify-between p-3 rounded-xl bg-rose-950/50 border border-rose-500/40 cursor-pointer">
+          <span class="text-xs font-bold text-rose-200">Maintenance Mode (Pause Site)</span>
+          <input id="maintEnabled" type="checkbox" class="w-4 h-4 accent-rose-500" />
+        </label>
+        <input id="maintMsg" placeholder="Maintenance message..." class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 text-xs" />
+      </section>
+
+      <!-- Feature Toggles -->
+      <section class="glass rounded-3xl p-5 space-y-2.5">
+        <h2 class="text-sm font-extrabold uppercase tracking-wider text-emerald-300">3. Feature Controls</h2>
+        <label class="flex items-center justify-between text-xs font-semibold py-1.5 border-b border-white/10"><span>Allow New Account Signups</span><input id="fSignups" type="checkbox" class="w-4 h-4 accent-emerald-400" /></label>
+        <label class="flex items-center justify-between text-xs font-semibold py-1.5 border-b border-white/10"><span>Show Google Gmail Login Button</span><input id="fGoogle" type="checkbox" class="w-4 h-4 accent-emerald-400" /></label>
+        <label class="flex items-center justify-between text-xs font-semibold py-1.5 border-b border-white/10"><span>Enable Sound Effects by Default</span><input id="fSound" type="checkbox" class="w-4 h-4 accent-emerald-400" /></label>
+        <label class="flex items-center justify-between text-xs font-semibold py-1.5 border-b border-white/10"><span>Enable Confetti Celebrations</span><input id="fConfetti" type="checkbox" class="w-4 h-4 accent-emerald-400" /></label>
+        <label class="flex items-center justify-between text-xs font-semibold py-1.5"><span>Enable GST Billing Option</span><input id="fGst" type="checkbox" class="w-4 h-4 accent-emerald-400" /></label>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-300 mb-1">Default GST %</label>
+          <input id="defaultGstPercent" type="number" min="0" max="28" class="w-28 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-xs font-bold" />
+        </div>
+      </section>
+
+      <!-- Firebase Cloud Sync Setup -->
+      <section class="glass rounded-3xl p-5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-extrabold uppercase tracking-wider text-violet-300">4. Real-Time Cloud (Firebase)</h2>
+          <label class="flex items-center gap-1.5 text-xs font-bold text-emerald-300 cursor-pointer">
+            <input id="fbEnabled" type="checkbox" class="w-4 h-4 accent-emerald-400" /> Active
+          </label>
+        </div>
+        <p class="text-[11px] text-slate-300">Paste your free Firebase Web App config keys for real Google Gmail Login & cross-device permanent sync:</p>
+        <input id="fbApiKey" placeholder="apiKey" class="w-full px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-xs font-mono" />
+        <input id="fbAuthDomain" placeholder="authDomain (e.g. myapp.firebaseapp.com)" class="w-full px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-xs font-mono" />
+        <input id="fbProjectId" placeholder="projectId" class="w-full px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-xs font-mono" />
+        <input id="fbStorageBucket" placeholder="storageBucket" class="w-full px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-xs font-mono" />
+        <input id="fbMessagingSenderId" placeholder="messagingSenderId" class="w-full px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-xs font-mono" />
+        <input id="fbAppId" placeholder="appId" class="w-full px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-xs font-mono" />
+      </section>
+    </div>
+
+    <!-- Default Rate Items -->
+    <section class="glass rounded-3xl p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-extrabold uppercase tracking-wider text-sky-300">5. Default Laundry Rates (New Users)</h2>
+        <button onclick="addItemRow()" class="px-3 py-1.5 rounded-xl bg-sky-500/20 text-sky-200 text-xs font-bold hover:bg-sky-500/30">+ Add Item</button>
+      </div>
+      <div id="itemsEditor" class="space-y-2"></div>
+    </section>
+
+    <p class="text-[11px] text-center text-slate-400">Download karne ke baad <b>admin-config.json</b> ko apni website folder (Netlify/GitHub) me replace kar dein, ya yahi file mujhe bhej dein — changes turant website me live ho jayenge!</p>
+  </div>
+
+  <script>
+    let cfg = {
+      version: "4.0.0",
+      updatedAt: new Date().toISOString(),
+      site: { brandName: "DhobiPro", brandBadge: "PRO", tagline: "Smart Hotel Laundry & Cloud Billing Platform", accentColor: "ocean", supportPhone: "+91 98765 43210", supportWhatsApp: "919876543210", currencySymbol: "₹" },
+      announcement: { enabled: true, type: "info", text: "Welcome to DhobiPro Pro v4!" },
+      maintenance: { enabled: false, message: "Website upgrade ho rahi hai." },
+      features: { allowNewSignups: true, enableGoogleLogin: true, enablePhoneLogin: true, enableSoundEffects: true, enableConfetti: true, enableGstBilling: true, defaultGstPercent: 18 },
+      defaultItems: [
+        { id: "towel", name: "Towel", hindi: "टॉवल", rate: 10, icon: "🧴", order: 1 },
+        { id: "pillow_cover", name: "Pillow Cover", hindi: "पिलो कवर", rate: 5, icon: "🛏️", order: 2 },
+        { id: "bedsheet", name: "Bedsheet", hindi: "बेडशीट", rate: 15, icon: "🧼", order: 3 },
+        { id: "bed_cover", name: "Bed Cover", hindi: "बेड कवर", rate: 25, icon: "🛌", order: 4 },
+        { id: "chef_coat", name: "Chef Coat", hindi: "सेफ कोट", rate: 20, icon: "👨‍🍳", order: 5 },
+        { id: "blanket", name: "Blanket", hindi: "कंबल", rate: 40, icon: "🧣", order: 6 }
+      ],
+      firebase: { enabled: false, apiKey: "", authDomain: "", projectId: "", storageBucket: "", messagingSenderId: "", appId: "" }
+    };
+
+    function showStatus(msg) {
+      const el = document.getElementById('statusMsg');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 3500);
+    }
+
+    function fillForm() {
+      document.getElementById('brandName').value = cfg.site.brandName || '';
+      document.getElementById('brandBadge').value = cfg.site.brandBadge || '';
+      document.getElementById('tagline').value = cfg.site.tagline || '';
+      document.getElementById('accentColor').value = cfg.site.accentColor || 'ocean';
+      document.getElementById('currencySymbol').value = cfg.site.currencySymbol || '₹';
+      document.getElementById('supportPhone').value = cfg.site.supportPhone || '';
+      document.getElementById('supportWhatsApp').value = cfg.site.supportWhatsApp || '';
+      document.getElementById('annEnabled').checked = !!cfg.announcement.enabled;
+      document.getElementById('annText').value = cfg.announcement.text || '';
+      document.getElementById('maintEnabled').checked = !!cfg.maintenance.enabled;
+      document.getElementById('maintMsg').value = cfg.maintenance.message || '';
+      document.getElementById('fSignups').checked = cfg.features.allowNewSignups !== false;
+      document.getElementById('fGoogle').checked = cfg.features.enableGoogleLogin !== false;
+      document.getElementById('fSound').checked = cfg.features.enableSoundEffects !== false;
+      document.getElementById('fConfetti').checked = cfg.features.enableConfetti !== false;
+      document.getElementById('fGst').checked = cfg.features.enableGstBilling !== false;
+      document.getElementById('defaultGstPercent').value = cfg.features.defaultGstPercent ?? 18;
+      document.getElementById('fbEnabled').checked = !!(cfg.firebase && cfg.firebase.enabled);
+      document.getElementById('fbApiKey').value = (cfg.firebase && cfg.firebase.apiKey) || '';
+      document.getElementById('fbAuthDomain').value = (cfg.firebase && cfg.firebase.authDomain) || '';
+      document.getElementById('fbProjectId').value = (cfg.firebase && cfg.firebase.projectId) || '';
+      document.getElementById('fbStorageBucket').value = (cfg.firebase && cfg.firebase.storageBucket) || '';
+      document.getElementById('fbMessagingSenderId').value = (cfg.firebase && cfg.firebase.messagingSenderId) || '';
+      document.getElementById('fbAppId').value = (cfg.firebase && cfg.firebase.appId) || '';
+      renderItems();
+    }
+
+    function renderItems() {
+      const box = document.getElementById('itemsEditor');
+      box.innerHTML = (cfg.defaultItems || []).map((it, i) => `
+        <div class="grid grid-cols-12 gap-2 items-center bg-slate-900/60 p-2 rounded-xl border border-slate-800">
+          <input value="${it.icon || '🧺'}" onchange="cfg.defaultItems[${i}].icon=this.value" class="col-span-2 sm:col-span-1 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-center text-sm" />
+          <input value="${it.name || ''}" onchange="cfg.defaultItems[${i}].name=this.value" placeholder="Name" class="col-span-5 sm:col-span-4 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-bold" />
+          <input value="${it.hindi || ''}" onchange="cfg.defaultItems[${i}].hindi=this.value" placeholder="Hindi" class="col-span-5 sm:col-span-4 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs" />
+          <input type="number" value="${it.rate || 0}" onchange="cfg.defaultItems[${i}].rate=Number(this.value)||0" class="col-span-8 sm:col-span-2 px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs font-bold text-emerald-300" />
+          <button onclick="cfg.defaultItems.splice(${i},1);renderItems()" class="col-span-4 sm:col-span-1 py-1.5 rounded-lg bg-rose-500/20 text-rose-300 text-xs font-bold">✕</button>
+        </div>`).join('');
+    }
+
+    function addItemRow() {
+      cfg.defaultItems.push({ id: 'item_' + Date.now(), name: 'New Item', hindi: '', rate: 10, icon: '🧺', order: cfg.defaultItems.length + 1 });
+      renderItems();
+    }
+
+    function collectForm() {
+      cfg.updatedAt = new Date().toISOString();
+      cfg.site = {
+        brandName: document.getElementById('brandName').value.trim() || 'DhobiPro',
+        brandBadge: document.getElementById('brandBadge').value.trim() || 'PRO',
+        tagline: document.getElementById('tagline').value.trim(),
+        accentColor: document.getElementById('accentColor').value,
+        currencySymbol: document.getElementById('currencySymbol').value.trim() || '₹',
+        supportPhone: document.getElementById('supportPhone').value.trim(),
+        supportWhatsApp: document.getElementById('supportWhatsApp').value.replace(/\D/g, '')
+      };
+      cfg.announcement = { enabled: document.getElementById('annEnabled').checked, type: 'info', text: document.getElementById('annText').value.trim() };
+      cfg.maintenance = { enabled: document.getElementById('maintEnabled').checked, message: document.getElementById('maintMsg').value.trim() };
+      cfg.features = {
+        allowNewSignups: document.getElementById('fSignups').checked,
+        enableGoogleLogin: document.getElementById('fGoogle').checked,
+        enablePhoneLogin: true,
+        enableSoundEffects: document.getElementById('fSound').checked,
+        enableConfetti: document.getElementById('fConfetti').checked,
+        enableGstBilling: document.getElementById('fGst').checked,
+        defaultGstPercent: Number(document.getElementById('defaultGstPercent').value) || 0
+      };
+      cfg.firebase = {
+        enabled: document.getElementById('fbEnabled').checked,
+        apiKey: document.getElementById('fbApiKey').value.trim(),
+        authDomain: document.getElementById('fbAuthDomain').value.trim(),
+        projectId: document.getElementById('fbProjectId').value.trim(),
+        storageBucket: document.getElementById('fbStorageBucket').value.trim(),
+        messagingSenderId: document.getElementById('fbMessagingSenderId').value.trim(),
+        appId: document.getElementById('fbAppId').value.trim()
+      };
+    }
+
+    function downloadConfig() {
+      collectForm();
+      const blob = new Blob([JSON.stringify(cfg, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'admin-config.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showStatus('✅ admin-config.json downloaded! Ise apni website folder me upload/replace karein.');
+    }
+
+    function loadConfigFile(e) {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = (ev) => {
+        try {
+          cfg = JSON.parse(ev.target.result);
+          fillForm();
+          showStatus('✅ Config file loaded successfully!');
+        } catch (err) {
+          showStatus('❌ Invalid JSON file.');
+        }
+      };
+      r.readAsText(f);
+    }
+
+    // Try auto-loading ./admin-config.json when hosted
+    fetch('./admin-config.json', { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => { if (data && data.site) { cfg = data; fillForm(); } })
+      .catch(() => {})
+      .finally(() => fillForm());
+  </script>
+</body>
+</html>

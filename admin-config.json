@@ -1,0 +1,48 @@
+{
+  "version": "4.0.0",
+  "updatedAt": "2026-12-30T12:55:00+05:30",
+  "site": {
+    "brandName": "DhobiPro",
+    "brandBadge": "PRO",
+    "tagline": "Smart Hotel Laundry & Cloud Billing Platform",
+    "accentColor": "ocean",
+    "supportPhone": "+91 98765 43210",
+    "supportWhatsApp": "919876543210",
+    "currencySymbol": "₹"
+  },
+  "announcement": {
+    "enabled": true,
+    "type": "info",
+    "text": "Welcome to DhobiPro Pro v4! Aapka data ab auto-backup & cloud sync ready hai."
+  },
+  "maintenance": {
+    "enabled": false,
+    "message": "Website abhi upgrade ho rahi hai. Kripya kuch minute baad wapas aayein."
+  },
+  "features": {
+    "allowNewSignups": true,
+    "enableGoogleLogin": true,
+    "enablePhoneLogin": true,
+    "enableSoundEffects": true,
+    "enableConfetti": true,
+    "enableGstBilling": true,
+    "defaultGstPercent": 18
+  },
+  "defaultItems": [
+    { "id": "towel", "name": "Towel", "hindi": "टॉवल", "rate": 10, "icon": "🧴", "order": 1 },
+    { "id": "pillow_cover", "name": "Pillow Cover", "hindi": "पिलो कवर", "rate": 5, "icon": "🛏️", "order": 2 },
+    { "id": "bedsheet", "name": "Bedsheet", "hindi": "बेडशीट", "rate": 15, "icon": "🧼", "order": 3 },
+    { "id": "bed_cover", "name": "Bed Cover", "hindi": "बेड कवर", "rate": 25, "icon": "🛌", "order": 4 },
+    { "id": "chef_coat", "name": "Chef Coat", "hindi": "सेफ कोट", "rate": 20, "icon": "👨‍🍳", "order": 5 },
+    { "id": "blanket", "name": "Blanket", "hindi": "कंबल", "rate": 40, "icon": "🧣", "order": 6 }
+  ],
+  "firebase": {
+    "enabled": false,
+    "apiKey": "",
+    "authDomain": "",
+    "projectId": "",
+    "storageBucket": "",
+    "messagingSenderId": "",
+    "appId": ""
+  }
+}
