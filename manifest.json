@@ -1,10 +1,10 @@
 {
-  "name": "DhobiPro Pro \u2014 Hotel Laundry Manager",
+  "name": "DhobiPro Pro - Hotel Laundry Manager",
   "short_name": "DhobiPro",
-  "description": "Smart Hotel Laundry & Billing Platform with Cloud Sync & Safe Vault.",
-  ​"id": "/Dhobipro/",
-​  "start_url": "/Dhobipro/",
-  ​"scope": "/Dhobipro/",
+  "description": "Smart Hotel Laundry and Billing Platform with Cloud Sync and Safe Vault.",
+  "id": "/Dhobipro/",
+  "start_url": "/Dhobipro/",
+  "scope": "/Dhobipro/",
   "display": "standalone",
   "display_override": [
     "standalone",
