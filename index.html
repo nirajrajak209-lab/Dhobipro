@@ -33,8 +33,9 @@
           var p = JSON.parse(pRaw);
           if (p && p.dark) document.documentElement.classList.add('dark');
         }
-        var seenIntro = localStorage.getItem('dhobipro_v6_intro_seen');
-        if (!seenIntro && !isLoggedIn) document.documentElement.classList.add('show-intro');
+        var introOff = false;
+        if (pRaw) { try { var pp = JSON.parse(pRaw); if (pp && pp.showIntro === false) introOff = true; } catch(e){} }
+        if (!introOff) document.documentElement.classList.add('show-intro');
       } catch (e) {}
     })();
   </script>
@@ -827,8 +828,11 @@
               </div>
             </div>
             <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
-              <div><p class="text-sm font-bold">App Intro Animation</p><p class="text-[11px] text-slate-500">Dobara intro dekhein</p></div>
-              <button onclick="replayIntro()" class="tap-spring px-3.5 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs font-bold">▶ Replay</button>
+              <div><p class="text-sm font-bold">App Intro Animation</p><p class="text-[11px] text-slate-500">App khulte hi intro dikhe</p></div>
+              <div class="flex items-center gap-2">
+                <button onclick="toggleShowIntro()" id="showIntroToggleBtn" class="tap-spring px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-extrabold">ON</button>
+                <button onclick="replayIntro()" class="tap-spring px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs font-bold">▶ Replay</button>
+              </div>
             </div>
           </div>
 
@@ -878,45 +882,73 @@
     </nav>
   </div>
 
-  <!-- MODAL: DIARY PHOTO OCR SCANNER (Works in ALL Spaces!) -->
-  <div id="scanModal" class="hidden fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="modal-pop w-full max-w-lg max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 rounded-[1.75rem] p-5 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-3">
-      <div class="flex items-center justify-between">
+  <!-- MODAL: SMART MULTI-DATE DIARY SCANNER (Gemini AI Vision + Google Lens Paste) -->
+  <div id="scanModal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="modal-pop w-full max-w-xl max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 rounded-[1.75rem] p-4 sm:p-5 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+      <div class="flex items-center justify-between gap-2">
         <div>
-          <h3 class="text-base font-extrabold">📸 Scan Diary Photo (Auto-Fill)</h3>
-          <p id="scanSpaceHint" class="text-[11px] text-slate-500">Saaf photo upload karein — items &amp; quantity auto-detect honge</p>
+          <h3 class="text-base font-extrabold">📸 Smart Diary Scanner (Multi-Date)</h3>
+          <p id="scanSpaceHint" class="text-[11px] text-slate-500">Alag-alag dates ki entries ek saath auto-create hongi</p>
         </div>
-        <button onclick="closeScanModal()" class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 font-bold">✕</button>
+        <button onclick="closeScanModal()" class="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 font-bold shrink-0">✕</button>
       </div>
 
-      <label class="cursor-pointer flex flex-col items-center justify-center p-5 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-50/50 dark:bg-blue-950/30 hover:bg-blue-50 transition text-center">
-        <span class="text-3xl mb-1">📷</span>
-        <span class="text-xs font-extrabold text-blue-800 dark:text-cyan-300">Camera se Photo lein ya Gallery se chunein</span>
-        <span class="text-[10px] text-slate-500 mt-0.5">Example: "Bedsheet 12", "Towel 20", "Shirt - 5", "Room 209"</span>
-        <input id="scanFileInput" type="file" accept="image/*" onchange="handleDiaryPhoto(event)" class="hidden" />
-      </label>
+      <!-- Mode Switcher -->
+      <div class="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800 text-xs font-extrabold">
+        <button type="button" id="scanTabAI" onclick="setScanMode('ai')" class="tap-spring py-2 rounded-xl bg-white dark:bg-slate-700 text-blue-700 dark:text-white shadow-sm">🤖 AI Photo Scan</button>
+        <button type="button" id="scanTabPaste" onclick="setScanMode('paste')" class="tap-spring py-2 rounded-xl text-slate-500">📋 Paste Google Text</button>
+      </div>
+
+      <!-- MODE A: GEMINI AI VISION PHOTO SCAN -->
+      <div id="scanModeAI" class="space-y-2.5">
+        <div class="p-2.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/70 dark:border-blue-800/60 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-extrabold text-blue-900 dark:text-blue-200">Gemini AI Key (Free — 1 baar save karein)</span>
+            <a href="https://aistudio.google.com/apikey" target="_blank" class="text-[10px] font-bold text-blue-600 underline">Get Free Key →</a>
+          </div>
+          <div class="flex gap-1.5">
+            <input id="geminiApiKeyInput" type="password" placeholder="AIzaSy..." class="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-semibold outline-none" />
+            <button type="button" onclick="saveGeminiKey()" class="tap-spring px-3 py-1.5 rounded-lg bg-blue-600 text-white text-[11px] font-extrabold">Save</button>
+          </div>
+        </div>
+
+        <label class="cursor-pointer flex flex-col items-center justify-center p-4 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-50/40 dark:bg-blue-950/25 hover:bg-blue-50 transition text-center">
+          <span class="text-2xl mb-1">📷</span>
+          <span class="text-xs font-extrabold text-blue-800 dark:text-cyan-300">Diary Photo Upload / Camera</span>
+          <span class="text-[10px] text-slate-500 mt-0.5">Spelling auto-correct • Crossed-out ignore • Alag dates alag entries</span>
+          <input id="scanFileInput" type="file" accept="image/*" onchange="handleAIDiaryPhoto(event)" class="hidden" />
+        </label>
+      </div>
+
+      <!-- MODE B: PASTE FROM GOOGLE LENS / CIRCLE TO SEARCH (WORKS INSTANTLY, 0 KEY NEEDED!) -->
+      <div id="scanModePaste" class="hidden space-y-2">
+        <p class="text-[11px] text-slate-500 font-medium">
+          Google / Circle to Search se copy kiya hua text yaha paste karein (jaise <em>"26/12/2026: Towel 9, Double bedsheet 2..."</em>):
+        </p>
+        <textarea id="pasteDiaryText" rows="5" placeholder="26/12/2026: Towel 9, Double bedsheet 2, Big pillow cover 2&#10;27/12/2026: Chef coat 3, Single bedsheet 1, Towel 5" class="w-full p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-xs font-semibold outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+        <button type="button" onclick="parsePastedDiary()" class="tap-spring w-full py-2.5 rounded-xl hero-mesh text-white text-xs font-extrabold">✨ Detect Dates &amp; Items →</button>
+      </div>
 
       <!-- Progress -->
       <div id="scanProgressWrap" class="hidden space-y-1.5">
         <div class="flex justify-between text-xs font-bold text-blue-700 dark:text-cyan-300">
-          <span id="scanStatusText">Scanning photo...</span>
-          <span id="scanPercentText" class="tabular">0%</span>
+          <span id="scanStatusText">AI reading diary photo...</span>
+          <span id="scanPercentText" class="tabular">Working...</span>
         </div>
         <div class="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-          <div id="scanProgressBar" class="h-full hero-mesh transition-all duration-200" style="width:0%"></div>
+          <div id="scanProgressBar" class="h-full hero-mesh animate-pulse" style="width:75%"></div>
         </div>
       </div>
 
-      <!-- Editable Detected Results -->
-      <div id="scanResultsWrap" class="hidden flex-1 overflow-y-auto space-y-2 no-scrollbar min-h-[100px]">
-        <div id="scanMetaBadge" class="hidden p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-[11px] font-bold text-emerald-700 dark:text-emerald-300"></div>
-        <p class="text-[11px] font-bold text-slate-500">Review karein (zaroorat ho to qty edit karein):</p>
-        <div id="scanItemsList" class="space-y-2"></div>
+      <!-- Multi-Date Editable Preview -->
+      <div id="scanResultsWrap" class="hidden flex-1 overflow-y-auto space-y-2.5 no-scrollbar min-h-[120px] pr-0.5">
+        <div id="scanSummaryBadge" class="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300"></div>
+        <div id="scanItemsList" class="space-y-2.5"></div>
       </div>
 
       <div id="scanFooter" class="hidden flex gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-        <button onclick="closeScanModal()" class="tap-spring flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">Cancel</button>
-        <button onclick="applyScannedItems()" class="tap-spring flex-1 py-2.5 rounded-xl hero-mesh text-white text-xs font-extrabold">Fill Into Entry ✓</button>
+        <button onclick="closeScanModal()" class="tap-spring px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">Cancel</button>
+        <button onclick="saveAllScannedEntries()" class="tap-spring flex-1 py-2.5 rounded-xl hero-mesh text-white text-xs font-extrabold shadow-lg">Save All Dates as Separate Entries ✓</button>
       </div>
     </div>
   </div>
@@ -1085,7 +1117,7 @@
           <path d="M6 12.5h20" stroke="#f472b6" stroke-width="1" stroke-dasharray="2 2"/>`
       },
       {
-        id: 'bedsheet', keys: ['bedsheet', 'bed sheet', 'chadar', 'sheet', 'bedcover'],
+        id: 'bedsheet', keys: ['bedsheet', 'bed sheet', 'bed cover', 'bedcover', 'chadar', 'sheet'],
         bg: 'linear-gradient(135deg,#dbeafe,#93c5fd)',
         svg: `<defs><linearGradient id="bs1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#bfdbfe"/></linearGradient><linearGradient id="bs2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2563eb"/><stop offset="100%" stop-color="#1e3a8a"/></linearGradient></defs>
           <rect x="3" y="12" width="26" height="12" rx="2.5" fill="url(#bs2)"/>
@@ -1117,7 +1149,7 @@
           <path d="M12 10.5h11M12 13.5h11" stroke="#0891b2" stroke-width="1.2" opacity="0.55" stroke-linecap="round"/>`
       },
       {
-        id: 'napkin', keys: ['napkin', 'kerchief', 'rumal'],
+        id: 'napkin', keys: ['napkin', 'table cover', 'tablecover', 'kerchief', 'rumal'],
         bg: 'linear-gradient(135deg,#fef3c7,#fcd34d)',
         svg: `<defs><linearGradient id="np1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fffbeb"/><stop offset="100%" stop-color="#fde68a"/></linearGradient></defs>
           <path d="M6 12L16 5l10 7-10 15L6 12z" fill="url(#np1)" stroke="#d97706" stroke-width="1.2"/>
@@ -1231,7 +1263,7 @@
           <circle cx="17.8" cy="21" r="0.8" fill="#cbd5e1"/>`
       },
       {
-        id: 'uniform', keys: ['uniform', 'apron', 'chef', 'staff'],
+        id: 'uniform', keys: ['uniform', 'apron', 'chef', 'shef', 'kitchen coat', 'staff'],
         bg: 'linear-gradient(135deg,#d1fae5,#6ee7b7)',
         svg: `<defs><linearGradient id="un1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#10b981"/><stop offset="100%" stop-color="#065f46"/></linearGradient></defs>
           <path d="M12 5a4 4 0 008 0" stroke="#065f46" stroke-width="1.8" fill="none"/>
@@ -1255,13 +1287,20 @@
       };
     }
 
+    let __iconGid = 0;
+    function uniqueSvg(svgStr) {
+      const uid = 'g' + (++__iconGid);
+      return svgStr
+        .replace(/id="([a-z0-9]+)"/gi, `id="$1_${uid}"`)
+        .replace(/url\(#([a-z0-9]+)\)/gi, `url(#$1_${uid})`);
+    }
     function renderItemBadgeHTML(item, sizeClass = 'w-11 h-11') {
       if (item && item.customImg) {
         return `<img src="${item.customImg}" alt="${escHtml(item.name)}" class="${sizeClass} rounded-2xl object-cover shadow-md shrink-0 border border-white/60 dark:border-slate-700" />`;
       }
       const m = getAutoIconMeta(item ? item.name : '');
       return `<div class="garment-badge ${sizeClass}" style="background:${m.bg}">
-        <svg class="w-7 h-7" viewBox="0 0 32 32" fill="none">${m.svg}</svg>
+        <svg class="w-7 h-7" viewBox="0 0 32 32" fill="none">${uniqueSvg(m.svg)}</svg>
       </div>`;
     }
 
@@ -1410,6 +1449,14 @@
       for (const s of v.spaces) {
         if (!Array.isArray(v.spaceItems[s.id]) || !v.spaceItems[s.id].length) {
           v.spaceItems[s.id] = JSON.parse(JSON.stringify(DEFAULT_ITEMS_BY_SPACE[s.id] || DEFAULT_ITEMS_BY_SPACE.hotel));
+        } else {
+          const seen = new Set();
+          v.spaceItems[s.id] = v.spaceItems[s.id].filter(it => {
+            const k = (it.name || '').trim().toLowerCase();
+            if (!k || seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          });
         }
       }
       if (!Array.isArray(v.entries)) v.entries = [];
@@ -1606,7 +1653,7 @@
         const el = document.getElementById(id);
         if (!el) return;
         const m = getAutoIconMeta(key);
-        el.innerHTML = `<svg class="w-full h-full" viewBox="0 0 32 32" fill="none">${m.svg}</svg>`;
+        el.innerHTML = `<svg class="w-full h-full" viewBox="0 0 32 32" fill="none">${uniqueSvg(m.svg)}</svg>`;
       });
     }
     function startIntroAnimation() {
@@ -1629,186 +1676,327 @@
     function replayIntro() { startIntroAnimation(); }
 
     // ===================================================
-    // DIARY PHOTO OCR SCANNER (Tesseract.js + Smart Parser)
+    // SMART MULTI-DATE DIARY SCANNER (Gemini AI Vision + Google Paste)
     // ===================================================
-    let tesseractLoaded = false;
-    function loadTesseract() {
-      return new Promise((resolve, reject) => {
-        if (window.Tesseract) return resolve(window.Tesseract);
-        const s = document.createElement('script');
-        s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
-        s.onload = () => { tesseractLoaded = true; resolve(window.Tesseract); };
-        s.onerror = () => reject(new Error('OCR load failed. Internet check karein.'));
-        document.head.appendChild(s);
-      });
+    const LS_GEMINI_KEY = 'dhobipro_v6_gemini_key';
+    let scannedGroups = []; // [{ date:'YYYY-MM-DD', roomNo:'', items:[{name,qty,price,itemId,isNew}] }]
+
+    function setScanMode(mode) {
+      playSound('tap');
+      document.getElementById('scanModeAI').classList.toggle('hidden', mode !== 'ai');
+      document.getElementById('scanModePaste').classList.toggle('hidden', mode !== 'paste');
+      document.getElementById('scanTabAI').className = mode === 'ai'
+        ? 'tap-spring py-2 rounded-xl bg-white dark:bg-slate-700 text-blue-700 dark:text-white shadow-sm'
+        : 'tap-spring py-2 rounded-xl text-slate-500';
+      document.getElementById('scanTabPaste').className = mode === 'paste'
+        ? 'tap-spring py-2 rounded-xl bg-white dark:bg-slate-700 text-blue-700 dark:text-white shadow-sm'
+        : 'tap-spring py-2 rounded-xl text-slate-500';
     }
-    function preprocessImage(file) {
-      return new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => {
-          const maxW = 1400;
-          const scale = Math.min(1, maxW / img.width);
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.round(img.width * scale);
-          canvas.height = Math.round(img.height * scale);
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          // Grayscale + mild contrast stretch for sharper diary digits & text
-          const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          const d = id.data;
-          for (let i = 0; i < d.length; i += 4) {
-            const g = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
-            const c = Math.min(255, Math.max(0, (g - 128) * 1.45 + 136));
-            d[i] = d[i+1] = d[i+2] = c;
-          }
-          ctx.putImageData(id, 0, 0);
-          resolve(canvas);
-        };
-        img.src = URL.createObjectURL(file);
-      });
+
+    function saveGeminiKey() {
+      const k = document.getElementById('geminiApiKeyInput').value.trim();
+      if (!k || k.length < 15) return showToast('Valid Gemini API key paste karein.');
+      safeLSSet(LS_GEMINI_KEY, k);
+      playSound('save');
+      showToast('Gemini AI key saved! Ab photo scan karein.');
     }
+
     function openScanModal() {
       playSound('tap');
       const sp = getActiveSpace();
-      document.getElementById('scanSpaceHint').textContent = `${sp.icon} ${sp.name} ke liye photo scan karein`;
+      document.getElementById('scanSpaceHint').textContent = `${sp.icon} ${sp.name} — Har date ki alag entry banegi`;
       document.getElementById('scanFileInput').value = '';
       document.getElementById('scanProgressWrap').classList.add('hidden');
       document.getElementById('scanResultsWrap').classList.add('hidden');
       document.getElementById('scanFooter').classList.add('hidden');
+      const savedKey = safeLSGet(LS_GEMINI_KEY, '');
+      document.getElementById('geminiApiKeyInput').value = savedKey || '';
+      scannedGroups = [];
+      setScanMode(savedKey ? 'ai' : 'paste');
       document.getElementById('scanModal').classList.remove('hidden');
     }
     function closeScanModal() { document.getElementById('scanModal').classList.add('hidden'); }
 
-    function matchCatalogItem(rawName) {
-      const n = rawName.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
+    function normalizeDateStr(raw) {
+      if (!raw) return getLocalToday();
+      const s = raw.trim().replace(/[\.\-]/g, '/');
+      if (/^\d{4}\/\d{1,2}\/\d{1,2}$/.test(s)) {
+        const [y,m,d] = s.split('/');
+        return `${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;
+      }
+      const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+      if (m) {
+        const d = m[1].padStart(2,'0'), mo = m[2].padStart(2,'0');
+        const y = m[3].length === 2 ? '20' + m[3] : m[3];
+        return `${y}-${mo}-${d}`;
+      }
+      return getLocalToday();
+    }
+
+    function matchCatalogSmart(rawName) {
+      const n = (rawName || '').toLowerCase()
+        .replace(/\bshef\b/g, 'chef')
+        .replace(/\bdable\b/g, 'double')
+        .replace(/\bsingh\b/g, 'single')
+        .replace(/\bbed\s*sheet\b/g, 'bedsheet')
+        .replace(/\bpillow\s*covers?\b/g, 'pillow cover')
+        .replace(/[^a-z0-9 ]/g, ' ')
+        .replace(/\s+/g, ' ').trim();
       const cat = getSpaceItems(activeSpaceId);
-      let best = null, bestScore = 0;
+      const synonyms = {
+        'towel': ['bath towel', 'towel'],
+        'pillow': ['pillow cover', 'pillow'],
+        'bedsheet double': ['bedsheet double', 'double bedsheet'],
+        'double bedsheet': ['bedsheet double', 'double bedsheet'],
+        'bedsheet single': ['bedsheet single', 'single bedsheet'],
+        'single bedsheet': ['bedsheet single', 'single bedsheet'],
+        'big pillow cover': ['pillow cover'],
+        'pillow cover': ['pillow cover']
+      };
       for (const it of cat) {
-        const cn = it.name.toLowerCase();
-        if (cn === n) return it;
-        if (cn.includes(n) || n.includes(cn)) {
-          const sc = Math.min(cn.length, n.length) / Math.max(cn.length, n.length);
-          if (sc > bestScore) { best = it; bestScore = sc; }
+        const cn = it.name.toLowerCase().trim();
+        if (cn === n || cn === n + 's' || n === cn + 's') return it;
+      }
+      if (synonyms[n]) {
+        for (const cand of synonyms[n]) {
+          const hit = cat.find(it => it.name.toLowerCase().trim() === cand);
+          if (hit) return hit;
         }
-        const words = n.split(/\s+/).filter(w => w.length > 2);
-        const hits = words.filter(w => cn.includes(w)).length;
-        if (hits > 0 && hits * 0.5 > bestScore) { best = it; bestScore = hits * 0.5; }
       }
-      return bestScore >= 0.4 ? best : null;
+      let best = null, bestScore = 0;
+      const nw = n.split(' ').filter(w => w.length > 2);
+      for (const it of cat) {
+        const cw = it.name.toLowerCase().split(/\s+/).filter(w => w.length > 2);
+        const hits = nw.filter(w => cw.some(c => c === w || c.includes(w) || w.includes(c))).length;
+        const sc = hits / Math.max(1, Math.max(nw.length, cw.length));
+        if (sc > bestScore) { best = it; bestScore = sc; }
+      }
+      return bestScore >= 0.65 ? best : null;
     }
 
-    function parseDiaryText(text) {
-      scannedMeta = {};
-      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-      const found = [];
-      for (const line of lines) {
-        const roomM = line.match(/room\s*(?:no\.?|#|:|-)?\s*(\d{2,4}[a-z]?)/i);
-        if (roomM) { scannedMeta.roomNo = roomM[1]; continue; }
-        const m1 = line.match(/^([A-Za-z][A-Za-z\s\/\-]{2,26})[\s:=\-–]+(\d{1,4})\b/);
-        const m2 = line.match(/^(\d{1,4})\s*(?:pcs|pc|nos|x|\*)?\s+([A-Za-z][A-Za-z\s\/\-]{2,26})/i);
-        let name = '', qty = 0;
-        if (m1) { name = m1[1].trim(); qty = parseInt(m1[2], 10); }
-        else if (m2) { qty = parseInt(m2[1], 10); name = m2[2].trim(); }
-        if (!name || !qty || qty <= 0 || qty > 5000) continue;
-        name = name.replace(/\b(pcs|pc|nos|qty|total|bill|rs|inr)\b/gi, '').trim();
-        if (name.length < 2) continue;
-        const matched = matchCatalogItem(name);
-        found.push({
-          id: matched ? matched.id : null,
-          name: matched ? matched.name : name,
-          qty,
-          price: matched ? Number(matched.price) : 20,
-          isNew: !matched
-        });
-      }
-      return found;
+    function cleanDisplayName(raw) {
+      return String(raw || '')
+        .replace(/\bshef\b/gi, 'Chef')
+        .replace(/\bdable\b/gi, 'Double')
+        .replace(/\bsingh\b/gi, 'Single')
+        .replace(/\bbed\s*sheet\b/gi, 'Bedsheet')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/\b\w/g, c => c.toUpperCase());
     }
 
-    async function handleDiaryPhoto(ev) {
+    function attachCatalogMatches(groups) {
+      return groups.map(g => ({
+        date: normalizeDateStr(g.date),
+        roomNo: String(g.roomNo || '').trim(),
+        items: (g.items || []).filter(x => x && x.name && Number(x.qty) > 0).map(x => {
+          const clean = cleanDisplayName(x.name);
+          const m = matchCatalogSmart(clean);
+          return {
+            itemId: m ? m.id : null,
+            name: m ? m.name : clean,
+            qty: Math.max(1, Math.round(Number(x.qty))),
+            price: m ? Number(m.price) : (Number(x.price) > 0 ? Number(x.price) : 20),
+            isNew: !m
+          };
+        })
+      })).filter(g => g.items.length > 0);
+    }
+
+    async function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve({ mime: file.type || 'image/jpeg', b64: r.result.split(',')[1] });
+        r.onerror = reject;
+        r.readAsDataURL(file);
+      });
+    }
+
+    async function handleAIDiaryPhoto(ev) {
       const file = ev.target.files[0];
       if (!file) return;
+      const apiKey = (document.getElementById('geminiApiKeyInput').value || safeLSGet(LS_GEMINI_KEY, '')).trim();
+      if (!apiKey) {
+        showToast('Pehle apni free Gemini AI key save karein (ya Paste Google Text tab use karein).');
+        setScanMode('paste');
+        return;
+      }
+      safeLSSet(LS_GEMINI_KEY, apiKey);
+
       document.getElementById('scanProgressWrap').classList.remove('hidden');
       document.getElementById('scanResultsWrap').classList.add('hidden');
       document.getElementById('scanFooter').classList.add('hidden');
-      const st = document.getElementById('scanStatusText');
-      const pc = document.getElementById('scanPercentText');
-      const pb = document.getElementById('scanProgressBar');
-      st.textContent = 'Preparing photo...'; pc.textContent = '10%'; pb.style.width = '10%';
+      document.getElementById('scanStatusText').textContent = 'Gemini AI reading handwritten diary...';
 
       try {
-        const [Tesseract, canvas] = await Promise.all([loadTesseract(), preprocessImage(file)]);
-        st.textContent = 'Reading diary text...';
-        const res = await Tesseract.recognize(canvas, 'eng', {
-          logger: (m) => {
-            if (m.status === 'recognizing text') {
-              const p = Math.round((m.progress || 0) * 100);
-              pc.textContent = p + '%'; pb.style.width = p + '%';
-            }
-          }
+        const { mime, b64 } = await fileToBase64(file);
+        const prompt = `Read this handwritten or printed laundry diary page accurately like Google Lens.
+Rules:
+1. Group items by EACH separate date into separate objects (convert DD/MM/YYYY or DD/MM/YY to YYYY-MM-DD).
+2. IGNORE crossed-out/struck-through lines completely.
+3. Auto-correct obvious laundry spelling mistakes (e.g. "Shef Coat" -> "Chef Coat", "Dable Bed Cover" -> "Double Bed Cover", "Singh Bed Cover" -> "Single Bed Cover", "Bed sheet = 2 Double" -> "Double Bedsheet" qty 2, "Pillow cover = 2 Big" -> "Big Pillow Cover" qty 2).
+4. Include "roomNo" if a non-crossed-out Room No is written for that entry, else "".
+5. Return ONLY valid JSON array (no markdown fences):
+[{"date":"2026-12-26","roomNo":"","items":[{"name":"Towel","qty":9}]}]`;
+
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
+            generationConfig: { temperature: 0.1 }
+          })
         });
-        scannedDraft = parseDiaryText(res.data.text || '');
+        if (!resp.ok) {
+          const errTxt = await resp.text();
+          throw new Error('AI API error (' + resp.status + '). Key check karein ya Paste Google Text tab use karein.');
+        }
+        const json = await resp.json();
+        let raw = json.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
+        raw = raw.replace(/```json|```/gi, '').trim();
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || !parsed.length) throw new Error('Photo me koi clear entry nahi mili.');
+        scannedGroups = attachCatalogMatches(parsed);
         document.getElementById('scanProgressWrap').classList.add('hidden');
-        renderScannedReview();
+        renderScannedGroups();
         playSound('save');
       } catch (err) {
-        st.textContent = err.message || 'Scan failed. Saaf photo try karein.';
+        document.getElementById('scanProgressWrap').classList.add('hidden');
+        showToast(err.message || 'Scan failed.');
       }
     }
 
-    function renderScannedReview() {
+    function parsePastedDiary() {
+      const txt = (document.getElementById('pasteDiaryText').value || '').trim();
+      if (!txt) return showToast('Pehle text paste karein!');
+      const lines = txt.split(/\r?\n/).map(l => l.replace(/^[•\-*\s]+/, '').trim()).filter(Boolean);
+      const groups = [];
+      let cur = null;
+
+      for (const line of lines) {
+        // Check if line starts with a date like 26/12/2026: ...
+        const dm = line.match(/^(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4})\s*[:\-–]?\s*(.*)$/);
+        if (dm) {
+          cur = { date: normalizeDateStr(dm[1]), roomNo: '', items: [] };
+          groups.push(cur);
+          const rest = dm[2].trim();
+          if (rest) parseItemsIntoGroup(rest, cur);
+          continue;
+        }
+        // Check room no
+        const rm = line.match(/room\s*(?:no\.?|#|:|-)?\s*(\d{2,4}[a-z]?)/i);
+        if (rm && !cur) { cur = { date: getLocalToday(), roomNo: rm[1], items: [] }; groups.push(cur); continue; }
+        if (rm && cur) cur.roomNo = rm[1];
+        if (!cur) { cur = { date: getLocalToday(), roomNo: '', items: [] }; groups.push(cur); }
+        parseItemsIntoGroup(line, cur);
+      }
+
+      scannedGroups = attachCatalogMatches(groups);
+      if (!scannedGroups.length) return showToast('Format check karein: "26/12/2026: Towel 9, Double bedsheet 2"');
+      renderScannedGroups();
+      playSound('save');
+    }
+
+    function parseItemsIntoGroup(text, group) {
+      const parts = text.split(/[,;]+/).map(p => p.trim()).filter(Boolean);
+      for (const p of parts) {
+        // Clean parenthetical notes like "(overwritten digit)"
+        const cp = p.replace(/\([^)]*\)/g, '').trim();
+        // Format A: "Towel 9" or "Double bedsheet = 8" or "Big pillow cover: 2"
+        const mA = cp.match(/^([A-Za-z][A-Za-z\s\/&\-]{1,36}?)\s*[:=\-–\s]+(\d{1,4})\s*(?:pcs|pc|nos)?$/i);
+        // Format B: "9 Towel"
+        const mB = cp.match(/^(\d{1,4})\s*(?:pcs|pc|nos|x)?\s+([A-Za-z][A-Za-z\s\/&\-]{1,36})$/i);
+        if (mA) group.items.push({ name: mA[1].trim(), qty: parseInt(mA[2], 10) });
+        else if (mB) group.items.push({ name: mB[2].trim(), qty: parseInt(mB[1], 10) });
+      }
+    }
+
+    function renderScannedGroups() {
       const wrap = document.getElementById('scanResultsWrap');
       const list = document.getElementById('scanItemsList');
-      const meta = document.getElementById('scanMetaBadge');
+      const sum = document.getElementById('scanSummaryBadge');
       wrap.classList.remove('hidden');
       document.getElementById('scanFooter').classList.remove('hidden');
 
-      if (scannedMeta.roomNo) {
-        meta.textContent = `Detected Room No.: ${scannedMeta.roomNo}`;
-        meta.classList.remove('hidden');
-      } else meta.classList.add('hidden');
+      const totalPcs = scannedGroups.reduce((a, g) => a + g.items.reduce((x, y) => x + y.qty, 0), 0);
+      sum.textContent = `✓ ${scannedGroups.length} alag dates • Total ${totalPcs} pieces ready!`;
 
-      if (!scannedDraft.length) {
-        list.innerHTML = `<div class="p-4 rounded-xl bg-amber-50 text-xs font-bold text-amber-800">Saaf text nahi padh paaye. Thodi bright &amp; straight photo try karein ya seedha Entry me manual daalein.</div>`;
-        return;
-      }
-      list.innerHTML = scannedDraft.map((it, idx) => `
-        <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center gap-2.5">
-          ${renderItemBadgeHTML(it, 'w-9 h-9')}
-          <div class="flex-1 min-w-0">
-            <input type="text" value="${escHtml(it.name)}" onchange="scannedDraft[${idx}].name=this.value" class="w-full bg-transparent text-xs font-extrabold outline-none" />
-            <span class="text-[10px] font-bold ${it.isNew?'text-blue-600':'text-emerald-600'}">${it.isNew?'New Item (will be added)':'Matched catalog'}</span>
+      list.innerHTML = scannedGroups.map((g, gi) => `
+        <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <input type="date" value="${g.date}" onchange="scannedGroups[${gi}].date=this.value" class="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-xs font-extrabold" />
+              ${g.roomNo ? `<span class="px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 text-[10px] font-bold">Room ${escHtml(g.roomNo)}</span>` : ''}
+            </div>
+            <button onclick="scannedGroups.splice(${gi},1);renderScannedGroups()" class="text-[11px] font-bold text-rose-500">Remove Date</button>
           </div>
-          <input type="number" min="0" value="${it.qty}" onchange="scannedDraft[${idx}].qty=Math.max(0,parseInt(this.value,10)||0)" class="w-16 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 text-xs font-extrabold text-center tabular" />
-          <button onclick="scannedDraft.splice(${idx},1);renderScannedReview()" class="text-rose-500 text-xs font-bold px-1">✕</button>
+          <div class="space-y-1.5">
+            ${g.items.map((it, ii) => `
+              <div class="flex items-center gap-2 bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200/70 dark:border-slate-700/70">
+                ${renderItemBadgeHTML(it, 'w-8 h-8')}
+                <div class="flex-1 min-w-0">
+                  <input type="text" value="${escHtml(it.name)}" onchange="scannedGroups[${gi}].items[${ii}].name=this.value" class="w-full bg-transparent text-xs font-extrabold outline-none" />
+                  <span class="text-[9px] font-bold ${it.isNew?'text-blue-600':'text-emerald-600'}">${it.isNew?'New item':'Catalog match'}</span>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <span class="text-[10px] text-slate-400">Qty</span>
+                  <input type="number" min="1" value="${it.qty}" onchange="scannedGroups[${gi}].items[${ii}].qty=Math.max(1,parseInt(this.value,10)||1);renderScannedGroups()" class="w-12 px-1.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 text-xs font-extrabold text-center tabular" />
+                  <span class="text-[10px] text-slate-400">₹</span>
+                  <input type="number" min="0" value="${it.price}" onchange="scannedGroups[${gi}].items[${ii}].price=Math.max(0,Number(this.value)||0)" class="w-12 px-1.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-300 text-xs font-extrabold text-center tabular" />
+                  <button onclick="scannedGroups[${gi}].items.splice(${ii},1);renderScannedGroups()" class="text-rose-400 font-bold text-xs px-1">✕</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
         </div>
       `).join('');
     }
 
-    async function applyScannedItems() {
+    async function saveAllScannedEntries() {
+      if (!scannedGroups.length) return showToast('Save karne ke liye koi entry nahi hai.');
+      const sp = getActiveSpace();
       const cat = getSpaceItems(activeSpaceId);
-      let applied = 0;
-      for (const sd of scannedDraft) {
-        if (!sd.qty || sd.qty <= 0) continue;
-        let targetId = sd.id;
-        if (!targetId) {
-          const existing = matchCatalogItem(sd.name);
-          if (existing) targetId = existing.id;
-          else {
-            const ni = { id: uid('it'), name: sd.name, price: Number(sd.price) || 20, customImg: null };
-            cat.unshift(ni); targetId = ni.id;
+      let created = 0;
+
+      for (const g of scannedGroups) {
+        if (!g.items.length) continue;
+        const lines = [];
+        for (const it of g.items) {
+          if (!it.qty || it.qty <= 0) continue;
+          let targetId = it.itemId;
+          let existing = targetId ? cat.find(x => x.id === targetId) : matchCatalogSmart(it.name);
+          if (!existing) {
+            existing = { id: uid('it'), name: cleanDisplayName(it.name), price: Number(it.price) || 20, customImg: null };
+            cat.unshift(existing);
           }
+          lines.push({ itemId: existing.id, name: existing.name, qty: Number(it.qty), price: Number(it.price) || Number(existing.price) });
         }
-        draftCounts[targetId] = (Number(draftCounts[targetId]) || 0) + sd.qty;
-        applied++;
+        if (!lines.length) continue;
+        const entryObj = recalcEntry({
+          id: uid('en'),
+          spaceId: activeSpaceId,
+          date: normalizeDateStr(g.date),
+          label: sp.mode === 'room' && g.roomNo ? 'Room ' + g.roomNo : sp.name,
+          roomNo: g.roomNo || '',
+          phone: '',
+          note: 'Imported via Diary Scanner',
+          status: 'pending',
+          lines,
+          updatedAt: new Date().toISOString()
+        });
+        vault.entries.unshift(entryObj);
+        created++;
       }
-      if (scannedMeta.roomNo) document.getElementById('entryRoom').value = scannedMeta.roomNo;
+
       closeScanModal();
+      playSound('bulk');
+      fireConfetti();
       await persistVault();
-      switchTab('entry');
-      showToast(`${applied} items photo se fill ho gaye!`);
+      recordFilter = 'all';
+      switchTab('records');
+      showToast(`${created} alag-alag date entries save ho gayi!`);
     }
 
-    // ===================================================
     // NAVIGATION, SPACES, DASHBOARD, ENTRY, RECORDS, PRICES
     // ===================================================
     function enterApp() {
@@ -2030,7 +2218,7 @@
       if (quickItemImgData) { box.style.background='transparent'; box.innerHTML = `<img src="${quickItemImgData}" class="w-12 h-12 rounded-2xl object-cover" />`; return; }
       const m = getAutoIconMeta(val);
       box.style.background = m.bg;
-      box.innerHTML = `<svg class="w-7 h-7" viewBox="0 0 32 32" fill="none">${m.svg}</svg>`;
+      box.innerHTML = `<svg class="w-7 h-7" viewBox="0 0 32 32" fill="none">${uniqueSvg(m.svg)}</svg>`;
     }
     function toggleCustomImgUpload() { document.getElementById('customLogoRow').classList.toggle('hidden'); }
     function handleQuickItemImg(ev) {
@@ -2050,6 +2238,17 @@
       onQuickItemNameType(''); playSound('plus'); await persistVault(); renderEntryItemsGrid(); updateDraftTotals();
       showToast(`"${name}" added!`);
     }
+    function deleteCatalogItem(itemId) {
+      const list = getSpaceItems(activeSpaceId);
+      const it = list.find(x => x.id === itemId);
+      if (!it) return;
+      openConfirmModal(`Delete "${it.name}"?`, 'Ye item list se hat jayega (purane bills safe rahenge).', 'Delete', async () => {
+        vault.spaceItems[activeSpaceId] = list.filter(x => x.id !== itemId);
+        delete draftCounts[itemId];
+        playSound('delete'); await persistVault(); renderEntryItemsGrid(); updateDraftTotals(); renderDashboard();
+        showToast(`"${it.name}" removed.`);
+      });
+    }
     function renderEntryForm() {
       const sp = getActiveSpace();
       document.getElementById('entryViewTitle').textContent = (editingEntryId ? 'Edit Entry — ' : 'New Entry — ') + sp.name;
@@ -2068,7 +2267,10 @@
           ${renderItemBadgeHTML(it, 'w-12 h-12')}
           <div class="flex-1 min-w-0">
             <p class="text-xs font-extrabold truncate">${escHtml(it.name)}</p>
-            <p class="text-[11px] font-bold text-slate-500 tabular">${formatINR(it.price)}/pc</p>
+            <div class="flex items-center gap-1.5">
+              <p class="text-[11px] font-bold text-slate-500 tabular">${formatINR(it.price)}/pc</p>
+              <button type="button" onclick="deleteCatalogItem('${it.id}')" class="text-[10px] text-rose-400 hover:text-rose-600 font-bold" title="Delete item">✕</button>
+            </div>
           </div>
           <div class="flex items-center gap-1 shrink-0">
             <button type="button" onclick="adjustDraftQty('${it.id}', -qtyStep)" class="tap-spring w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 font-extrabold text-sm">−</button>
@@ -2302,6 +2504,13 @@
       document.getElementById('recycleCount').textContent = (vault.recycleBin||[]).length;
       document.getElementById('setDarkBtn').textContent = darkMode ? 'ON' : 'OFF';
       document.getElementById('soundToggleBtn').textContent = soundEnabled ? 'ON' : 'OFF';
+      const sit = document.getElementById('showIntroToggleBtn');
+      if (sit) {
+        const p = safeLSGet(LS_PREFS, {}) || {};
+        const on = p.showIntro !== false;
+        sit.textContent = on ? 'ON' : 'OFF';
+        sit.className = on ? 'tap-spring px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-700 text-xs font-extrabold' : 'tap-spring px-3 py-1.5 rounded-full bg-slate-200 text-slate-600 text-xs font-extrabold';
+      }
       document.getElementById('langSelect').value = currentLang;
       document.getElementById('gstPercentInput').value = vault.profile.gstPercent || 18;
       document.getElementById('gstToggleBtn').textContent = vault.profile.gstEnabled ? 'ON' : 'OFF';
@@ -2351,6 +2560,14 @@
       document.getElementById('themeIcon').textContent = darkMode ? '☀️' : '🌙';
       const p = safeLSGet(LS_PREFS, {})||{}; p.dark = darkMode; safeLSSet(LS_PREFS, p);
       playSound('tap'); if (activeTab === 'settings') renderSettings();
+    }
+    function toggleShowIntro() {
+      const p = safeLSGet(LS_PREFS, {}) || {};
+      p.showIntro = p.showIntro === false ? true : false;
+      safeLSSet(LS_PREFS, p);
+      playSound('tap');
+      renderSettings();
+      showToast(p.showIntro ? 'Intro har app open par dikhega!' : 'Intro startup par off kar diya.');
     }
     function toggleSound() {
       soundEnabled = !soundEnabled; const p = safeLSGet(LS_PREFS,{})||{}; p.sound = soundEnabled; safeLSSet(LS_PREFS, p);
