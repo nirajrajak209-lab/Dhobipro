@@ -2010,7 +2010,7 @@ Rules:
 5. Return ONLY valid JSON array (no markdown fences):
 [{"date":"2026-12-26","roomNo":"","items":[{"name":"Towel","qty":9}]}]`;
 
-        const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+        const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
@@ -3053,6 +3053,47 @@ Rules:
       const box = document.getElementById('aiKeyBox');
       if (box) box.classList.toggle('hidden');
     }
+    
+    // ===================================================
+    // GEMINI SMART MODEL CALLER (Auto-fallback — zero 404!)
+    // ===================================================
+    const GEMINI_MODEL_CANDIDATES = [
+      'gemini-3.5-flash-lite',
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+      'gemini-3.1-flash-lite',
+      'gemini-2.5-flash-lite'
+    ];
+    async function geminiCallWithFallback(apiKey, bodyObj) {
+      const cached = localStorage.getItem('dhobipro_working_model') || '';
+      const order = cached ? [cached, ...GEMINI_MODEL_CANDIDATES.filter(m => m !== cached)] : GEMINI_MODEL_CANDIDATES;
+      let lastErr = null;
+      let lastStatus = 0;
+      for (const model of order) {
+        try {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify(bodyObj)
+          });
+          const data = await res.json();
+          if (res.ok && data?.candidates?.length) {
+            localStorage.setItem('dhobipro_working_model', model);
+            return { ok: true, model, data, status: res.status };
+          }
+          lastStatus = res.status;
+          lastErr = data?.error?.message || ('HTTP ' + res.status);
+          // Only fallback on 404 (model unavailable) or 400 model errors
+          if (res.status !== 404 && !/no longer available|not found|not supported/i.test(lastErr)) {
+            return { ok: false, model, data, status: res.status, error: lastErr };
+          }
+        } catch (e) {
+          lastErr = e.message || 'Network error';
+        }
+      }
+      return { ok: false, status: lastStatus || 404, error: lastErr || 'No working Gemini model found for this key.' };
+    }
+
     function isValidGeminiKeyFormat(k) {
       return typeof k === 'string' && (k.startsWith('AQ.') || k.startsWith('AIza')) && k.length >= 20;
     }
@@ -3078,27 +3119,16 @@ Rules:
       const val = ((document.getElementById('aiGeminiKeyInput') || {}).value || localStorage.getItem(LS_GEMINI_KEY) || '').trim();
       if (!isValidGeminiKeyFormat(val)) return showToast('Pehle valid AQ. ya AIza key paste karein.');
       showToast('Testing Gemini key...');
-      try {
-        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': val },
-          body: JSON.stringify({ contents: [{ parts: [{ text: 'Reply with OK only.' }] }] })
-        });
-        const data = await res.json();
-        if (res.ok && data?.candidates?.length) {
-          localStorage.setItem(LS_GEMINI_KEY, val);
-          setAiEngineMode('online');
-          pushAiMsg('<strong>✅ Gemini Key Working 100%!</strong> Aapka Online AI aur Photo Scan ready hai.');
-          showToast('✅ Gemini Key Working!');
-          document.getElementById('aiKeyBox').classList.add('hidden');
-        } else {
-          const msg = data?.error?.message || ('HTTP ' + res.status);
-          pushAiMsg(`<strong>⚠️ Gemini API Error (${res.status}):</strong><br>${escHtml(msg)}<br><span class="text-[10px] text-slate-500">Nayi key banane ke 1 minute baad dobara try karein (Google activate hone mein ~1 min leta hai).</span>`);
-          showToast('Key test failed: ' + res.status);
-        }
-      } catch (err) {
-        pushAiMsg('<strong>⚠️ Network/CORS Error:</strong> ' + escHtml(err.message || 'Check internet'));
-        showToast('Network error during test.');
+      const r = await geminiCallWithFallback(val, { contents: [{ parts: [{ text: 'Reply with OK only.' }] }] });
+      if (r.ok) {
+        localStorage.setItem(LS_GEMINI_KEY, val);
+        setAiEngineMode('online');
+        pushAiMsg(`<strong>✅ Gemini Key Working 100%!</strong><br>Active model: <code>${r.model}</code><br>Ab Online AI aur Photo Diary Scan dono ready hain!`);
+        showToast(`✅ Working! (${r.model})`);
+        document.getElementById('aiKeyBox').classList.add('hidden');
+      } else {
+        pushAiMsg(`<strong>⚠️ Gemini API Error (${r.status}):</strong><br>${escHtml(r.error)}<br><span class="text-[10px] text-slate-500">Nayi key activate hone mein ~1 min lagta hai.</span>`);
+        showToast('Key test failed: ' + r.status);
       }
     }
     function clearDhobiAiChat() {
@@ -3208,19 +3238,25 @@ Rules:
     }
 
     function runLocalDhobiAI(rawText) {
-      const text = rawText.trim();
-      const q = text.toLowerCase();
+      const text = _toAsciiDigits(rawText.trim());
+      let q = text.toLowerCase();
+      // Normalize Hindi garment keywords inside AI questions too!
+      if (typeof HINDI_ITEM_MAP !== 'undefined') {
+        HINDI_ITEM_MAP.slice().sort((a,b) => b[0].length - a[0].length).forEach(([hi, en]) => {
+          if (q.includes(hi.toLowerCase())) q += ' ' + en.toLowerCase() + ' ';
+        });
+      }
       const today = getLocalToday();
       const curYear = today.slice(0, 4);
       const curMonth = today.slice(5, 7);
 
-      // 1. Detect multi-date / structured diary text pasted directly in AI chat!
-      if ((q.includes('=') || /\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b/.test(text)) && (text.includes('\n') || (text.match(/=/g)||[]).length >= 2)) {
+      // 1. Detect pasted diary text (multi-date or "item=qty" lines)
+      if ((text.includes('=') || /\b\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}\b/.test(text)) && (text.includes('\n') || (text.match(/=/g)||[]).length >= 2)) {
         const parsed = aiParseMultiDateText(text);
         if (parsed && parsed.length) {
           aiPendingDrafts = parsed;
           const sp = getActiveSpace();
-          const cards = parsed.map((g, i) => `
+          const cards = parsed.map(g => `
             <div class="mt-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
               <div class="font-extrabold text-[11px] text-blue-700 dark:text-cyan-300">📅 ${g.date} ${g.roomNo ? '• Room '+escHtml(g.roomNo) : ''}</div>
               <div class="text-[10px] text-slate-600 dark:text-slate-300 mt-0.5">${g.items.map(it => `${escHtml(it.name)}: <strong>${it.qty}</strong>`).join(', ')}</div>
@@ -3230,10 +3266,10 @@ Rules:
         }
       }
 
-      // 2. Determine target space (if user explicitly mentions Guest / Room / Customer / Hotel)
+      // 2. Target Space detection
       let targetSpaceId = activeSpaceId;
       let spaceLabel = getActiveSpace().name;
-      if (q.includes('all space') || q.includes('sabhi space') || q.includes('pura app') || q.includes('saara data')) {
+      if (q.includes('all space') || q.includes('sabhi space') || q.includes('pura app') || q.includes('saara data') || q.includes('sara data')) {
         targetSpaceId = null; spaceLabel = 'All Spaces';
       } else if (q.includes('guest') || /room\s*\d+/.test(q)) {
         const gs = vault.spaces.find(s => s.mode === 'room' || s.id === 'guests');
@@ -3250,11 +3286,9 @@ Rules:
 
       // Room number filter
       const rm = q.match(/room\s*(?:no\.?\s*)?(\d+)/);
-      if (rm) {
-        pool = pool.filter(e => (e.roomNo || '').toLowerCase().includes(rm[1]) || (e.label || '').toLowerCase().includes(rm[1]));
-      }
+      if (rm) pool = pool.filter(e => (e.roomNo || '').toLowerCase().includes(rm[1]) || (e.label || '').toLowerCase().includes(rm[1]));
 
-      // 3. Parse Date / Date Range
+      // 3. Date / Date Range detection (supports DD/MM/YYYY, YYYY-MM-DD, "26 se 30 Dec", "aaj", "kal", "is mahine", "7 din")
       let fromD = null, toD = null, rangeTitle = '';
       const fullDates = [...text.matchAll(/(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4})/g)].map(m => aiNormalizeDate(m[1])).filter(Boolean);
       if (fullDates.length >= 2) {
@@ -3265,67 +3299,120 @@ Rules:
         fromD = toD = fullDates[0];
         rangeTitle = fullDates[0];
       } else {
-        const dr = q.match(/(\d{1,2})\s*(?:se|to|-|–)\s*(\d{1,2})(?:\s*(?:tarikh|date|din))?(?:\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december))?/);
+        const dr = q.match(/(\d{1,2})\s*(?:se|to|-|–|से)\s*(\d{1,2})(?:\s*(?:tarikh|date|din|तारीख))?(?:\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december))?/);
+        const sd = !dr && q.match(/(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)(?:\s+(\d{4}))?/);
         if (dr) {
           const mm = dr[3] ? aiMonthNum(dr[3]) : curMonth;
           const d1 = dr[1].padStart(2, '0'), d2 = dr[2].padStart(2, '0');
           fromD = `${curYear}-${mm}-${d1 <= d2 ? d1 : d2}`;
           toD = `${curYear}-${mm}-${d1 <= d2 ? d2 : d1}`;
           rangeTitle = `${fromD} se ${toD}`;
-        } else if (q.includes('aaj') || q.includes('today')) {
+        } else if (sd) {
+          const mm = aiMonthNum(sd[2]);
+          const yr = sd[3] || curYear;
+          fromD = toD = `${yr}-${mm}-${sd[1].padStart(2, '0')}`;
+          rangeTitle = fromD;
+        } else if (q.includes('aaj') || q.includes('today') || q.includes('आज')) {
           fromD = toD = today; rangeTitle = `Aaj (${today})`;
-        } else if (q.includes('kal') || q.includes('yesterday')) {
+        } else if (q.includes('kal') || q.includes('yesterday') || q.includes('कल')) {
           fromD = toD = aiShiftDate(today, -1); rangeTitle = `Kal (${fromD})`;
-        } else if (q.includes('7 din') || q.includes('7 day') || q.includes('hafta') || q.includes('week')) {
+        } else if (q.includes('7 din') || q.includes('7 day') || q.includes('hafta') || q.includes('week') || q.includes('हफ्ते')) {
           fromD = aiShiftDate(today, -6); toD = today; rangeTitle = `Pichle 7 din`;
         } else if (q.includes('30 din') || q.includes('30 day')) {
           fromD = aiShiftDate(today, -29); toD = today; rangeTitle = `Pichle 30 din`;
-        } else if (q.includes('is mahine') || q.includes('this month') || q.includes('mahina')) {
+        } else if (q.includes('is mahine') || q.includes('this month') || q.includes('इस महीने')) {
           fromD = `${curYear}-${curMonth}-01`; toD = `${curYear}-${curMonth}-31`; rangeTitle = `Is Mahine (${curYear}-${curMonth})`;
-        } else if (q.includes('pichle mahine') || q.includes('last month')) {
+        } else if (q.includes('pichle mahine') || q.includes('last month') || q.includes('पिछले महीने')) {
           const lm = getLastMonthKey();
           fromD = `${lm}-01`; toD = `${lm}-31`; rangeTitle = `Pichle Mahine (${lm})`;
         }
       }
-
-      if (fromD || toD) {
-        pool = pool.filter(e => (!fromD || e.date >= fromD) && (!toD || e.date <= toD));
-      }
+      if (fromD || toD) pool = pool.filter(e => (!fromD || e.date >= fromD) && (!toD || e.date <= toD));
 
       // Status filter
-      const onlyPending = q.includes('pending') || q.includes('udhar') || q.includes('due') || q.includes('baaki');
-      const onlyPaid = q.includes('paid') || q.includes('jama');
+      const onlyPending = q.includes('pending') || q.includes('udhar') || q.includes('due') || q.includes('baaki') || q.includes('बाकी') || q.includes('उधार');
+      const onlyPaid = q.includes('paid') || q.includes('jama') || q.includes('जमा');
       if (onlyPending) pool = pool.filter(e => e.status === 'pending');
       if (onlyPaid) pool = pool.filter(e => e.status === 'paid');
 
-      // Item keyword matching
-      const allItemNames = [...new Set(pool.flatMap(e => (e.lines || []).map(l => l.name || '')))].filter(Boolean);
-      const matchedItem = allItemNames.find(n => q.includes(n.toLowerCase()));
-      if (matchedItem) {
-        const qtySum = pool.reduce((a, e) => a + (e.lines || []).filter(l => (l.name||'').toLowerCase() === matchedItem.toLowerCase()).reduce((x,y)=>x+(Number(y.qty)||0), 0), 0);
-        const amtSumP = pool.reduce((a, e) => a + (e.lines || []).filter(l => (l.name||'').toLowerCase() === matchedItem.toLowerCase()).reduce((x,y)=>x+Math.round((Number(y.qty)||0)*toPaisa(y.price)), 0), 0);
-        const dates = pool.filter(e => (e.lines||[]).some(l=>(l.name||'').toLowerCase()===matchedItem.toLowerCase())).slice(0, 6);
-        return `<strong>📊 ${escHtml(matchedItem)} (${escHtml(spaceLabel)}${rangeTitle ? ' • ' + rangeTitle : ''})</strong>
-          <div class="mt-1.5 grid grid-cols-2 gap-1.5 text-center">
-            <div class="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/50"><div class="text-[10px] text-slate-500">Total Qty</div><div class="text-base font-extrabold text-blue-700 dark:text-cyan-300 tabular">${qtySum} pcs</div></div>
-            <div class="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50"><div class="text-[10px] text-slate-500">Total ₹</div><div class="text-base font-extrabold text-emerald-700 dark:text-emerald-300 tabular">${formatINR(fromPaisa(amtSumP))}</div></div>
-          </div>
-          ${dates.length ? `<div class="mt-2 space-y-1">${dates.map(e => `<div class="flex items-center justify-between text-[11px] bg-slate-50 dark:bg-slate-900 px-2 py-1 rounded-lg"><span>${e.date}${e.roomNo?' (R'+e.roomNo+')':''}</span><button type="button" onclick="jumpToEntry('${e.id}')" class="text-blue-600 font-extrabold">Dekhein →</button></div>`).join('')}</div>` : ''}`;
-      }
-
       if (!pool.length) {
-        return `Is filter ke liye koi entry nahi mili (<strong>${escHtml(spaceLabel)}</strong>${rangeTitle ? ' • ' + rangeTitle : ''}${rm ? ' • Room ' + rm[1] : ''}).<br><button type="button" onclick="closeDhobiAI();switchTab('entry')" class="mt-2 px-3 py-1.5 rounded-xl bg-blue-600 text-white text-[11px] font-extrabold">+ Nayi Entry Karein</button>`;
+        return `Is sawal ke liye koi entry nahi mili (<strong>${escHtml(spaceLabel)}</strong>${rangeTitle ? ' • ' + rangeTitle : ''}${rm ? ' • Room ' + rm[1] : ''}).<br><button type="button" onclick="closeDhobiAI();switchTab('entry')" class="mt-2 px-3 py-1.5 rounded-xl bg-blue-600 text-white text-[11px] font-extrabold">+ Nayi Entry Karein</button>`;
       }
 
+      // Build exact item totals for the filtered pool
+      const itemMap = {};
+      const itemAmtP = {};
+      pool.forEach(e => (e.lines || []).forEach(l => {
+        const n = l.name || 'Item';
+        const qv = Number(l.qty) || 0;
+        itemMap[n] = (itemMap[n] || 0) + qv;
+        itemAmtP[n] = (itemAmtP[n] || 0) + Math.round(qv * toPaisa(l.price));
+      }));
+      const sortedItems = Object.entries(itemMap).sort((a, b) => b[1] - a[1]);
+
+      // 4. INTENT A: "Kaun sa product/kapda sabse zyada / max / top / highest tha?"
+      if (/(zyada|jyada|sabse|most|max|highest|top|ज्यादा|सबसे)/.test(q) && sortedItems.length) {
+        const [topName, topQty] = sortedItems[0];
+        const top3 = sortedItems.slice(0, 3).map(([n, qv], i) => `<div class="flex justify-between text-[11px] py-0.5"><span>${i===0?'🥇':i===1?'🥈':'🥉'} ${escHtml(n)}</span><strong class="tabular">${qv} pcs (${formatINR(fromPaisa(itemAmtP[n]||0))})</strong></div>`).join('');
+        return `<strong>🏆 Sabse Zyada Kapda — ${escHtml(spaceLabel)}${rangeTitle ? ' ('+rangeTitle+')' : ' (All Time)'}</strong>
+          <div class="mt-1.5 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60">
+            <div class="text-sm font-extrabold text-amber-900 dark:text-amber-200">${escHtml(topName)}: ${topQty} pcs</div>
+            <div class="text-[10px] text-amber-700 dark:text-amber-300">Value: ${formatINR(fromPaisa(itemAmtP[topName]||0))}</div>
+          </div>
+          <div class="mt-2 space-y-0.5">${top3}</div>`;
+      }
+
+      // 5. INTENT B: Specific garment(s) asked (supports PLURAL + MULTIPLE items like "bedsheets aur towel kitna tha?")
+      const conceptKeys = ['bedsheet','towel','pillow','blanket','shirt','t-shirt','pant','jeans','shorts','saree','kurti','chef','kitchen','table cover','bed cover','curtain','napkin','bath mat','jacket','coat','bra','sweater','duvet','kid'];
+      const askedConcepts = conceptKeys.filter(k => {
+        const normK = k.replace('-', '');
+        return q.includes(k) || q.replace(/-/g, '').includes(normK);
+      });
+      const exactCatalogMatches = sortedItems.map(([n]) => n).filter(n => {
+        const nl = n.toLowerCase();
+        const stem = nl.endsWith('s') ? nl.slice(0, -1) : nl;
+        return q.includes(nl) || (stem.length >= 3 && q.includes(stem));
+      });
+      if (askedConcepts.length || exactCatalogMatches.length) {
+        const matchedNames = new Set(exactCatalogMatches);
+        askedConcepts.forEach(ck => {
+          sortedItems.forEach(([n]) => {
+            if (n.toLowerCase().replace(/\s+/g,'').includes(ck.replace(/\s|-/g,''))) matchedNames.add(n);
+          });
+        });
+        const listMatched = [...matchedNames].filter(n => itemMap[n] > 0);
+        if (listMatched.length) {
+          const grandQ = listMatched.reduce((a, n) => a + itemMap[n], 0);
+          const grandP = listMatched.reduce((a, n) => a + (itemAmtP[n] || 0), 0);
+          const rows = listMatched.map(n => `<div class="flex justify-between items-center text-[11px] bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5 rounded-lg"><span>${escHtml(n)}</span><strong class="tabular text-blue-700 dark:text-cyan-300">${itemMap[n]} pcs • ${formatINR(fromPaisa(itemAmtP[n]||0))}</strong></div>`).join('');
+          const rangeBtn = (fromD && toD && targetSpaceId)
+            ? `<button type="button" onclick="jumpToRange('${fromD}','${toD}','${targetSpaceId}')" class="mt-2 w-full py-1.5 rounded-xl bg-blue-600 text-white text-[11px] font-extrabold">Bills mein dekhein →</button>` : '';
+          return `<strong>📊 ${escHtml(spaceLabel)}${rangeTitle ? ' • '+rangeTitle : ' • All Time'}</strong>
+            <div class="mt-1.5 space-y-1">${rows}</div>
+            <div class="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-700 flex justify-between text-xs font-extrabold"><span>Total</span><span class="tabular text-emerald-600">${grandQ} pcs • ${formatINR(fromPaisa(grandP))}</span></div>${rangeBtn}`;
+        } else {
+          return `Is date/space (${escHtml(spaceLabel)}${rangeTitle ? ' • '+rangeTitle : ''}) mein ye kapda <strong>0 pcs</strong> hai.`;
+        }
+      }
+
+      // 6. INTENT C: Single specific date ("kya kya tha?") -> show exact itemized breakdown of that date!
+      if (fromD && toD && fromD === toD) {
+        const totQty = pool.reduce((a, e) => a + (Number(e.totalQty) || 0), 0);
+        const totP = pool.reduce((a, e) => a + toPaisa(e.totalAmount), 0);
+        const itemRows = sortedItems.map(([n, qv]) => `<div class="flex justify-between text-[11px] py-0.5 border-b border-slate-100 dark:border-slate-700/50"><span>${escHtml(n)}</span><strong class="tabular">${qv} pcs • ${formatINR(fromPaisa(itemAmtP[n]||0))}</strong></div>`).join('');
+        const eBtns = pool.slice(0, 4).map(e => `<button type="button" onclick="jumpToEntry('${e.id}')" class="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-extrabold">Open ${e.roomNo?'Room '+e.roomNo:'Entry'} →</button>`).join(' ');
+        return `<strong>📅 ${fromD} ko kya-kya aaya tha (${escHtml(spaceLabel)})</strong>
+          <div class="mt-1.5 space-y-0.5">${itemRows}</div>
+          <div class="mt-2 flex justify-between text-xs font-extrabold"><span>Total (${pool.length} entry)</span><span class="tabular text-blue-700 dark:text-cyan-300">${totQty} pcs • ${formatINR(fromPaisa(totP))}</span></div>
+          <div class="mt-2 flex flex-wrap gap-1">${eBtns}</div>`;
+      }
+
+      // 7. INTENT D: Summary / Pending / Date Range / Item totals
       const totQty = pool.reduce((a, e) => a + (Number(e.totalQty) || 0), 0);
       const totP = pool.reduce((a, e) => a + toPaisa(e.totalAmount), 0);
       const dueP = pool.filter(e => e.status === 'pending').reduce((a, e) => a + toPaisa(e.totalAmount), 0);
       const paidP = totP - dueP;
-      const itemMap = {};
-      pool.forEach(e => (e.lines || []).forEach(l => {
-        itemMap[l.name] = (itemMap[l.name] || 0) + (Number(l.qty) || 0);
-      }));
-      const topItems = Object.entries(itemMap).sort((a,b) => b[1] - a[1]).slice(0, 12);
+      const topItems = sortedItems.slice(0, 12);
       const entryCards = pool.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0, 6).map(e => `
         <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80">
           <div class="min-w-0">
@@ -3339,8 +3426,7 @@ Rules:
         </div>`).join('');
 
       const rangeBtn = (fromD && toD && targetSpaceId)
-        ? `<button type="button" onclick="jumpToRange('${fromD}','${toD}','${targetSpaceId}')" class="mt-2 w-full py-2 rounded-xl bg-blue-600 text-white text-[11px] font-extrabold">📂 Is Date Range ko Bills mein kholein →</button>`
-        : '';
+        ? `<button type="button" onclick="jumpToRange('${fromD}','${toD}','${targetSpaceId}')" class="mt-2 w-full py-2 rounded-xl bg-blue-600 text-white text-[11px] font-extrabold">📂 Is Date Range ko Bills mein kholein →</button>` : '';
 
       return `<strong>📊 ${escHtml(spaceLabel)} Hisab ${rangeTitle ? '— ' + rangeTitle : '(All Time)'}</strong>
         <div class="mt-2 grid grid-cols-3 gap-1.5 text-center">
@@ -3352,7 +3438,7 @@ Rules:
           <span class="text-emerald-600">Paid: ${formatINR(fromPaisa(paidP))}</span>
           <span class="text-amber-600">Pending: ${formatINR(fromPaisa(dueP))}</span>
         </div>
-        ${topItems.length ? `<div class="mt-2 flex flex-wrap gap-1">${topItems.map(([n,q])=>`<span class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-cyan-300 text-[10px] font-bold tabular">${escHtml(n)}: ${q}</span>`).join('')}</div>` : ''}
+        ${topItems.length ? `<div class="mt-2 flex flex-wrap gap-1">${topItems.map(([n,qv])=>`<span class="px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-cyan-300 text-[10px] font-bold tabular">${escHtml(n)}: ${qv}</span>`).join('')}</div>` : ''}
         <div class="mt-2 space-y-1.5">${entryCards}</div>
         ${rangeBtn}`;
     }
@@ -3413,11 +3499,8 @@ Rules:
           it: (e.lines||[]).map(x => `${x.name}:${x.qty}`).join(',')
         }));
         const sysPrompt = `You are Dhobi AI, the built-in smart laundry assistant for DhobiPro Pro (by Niraj Rajak). Reply concisely in the EXACT same language the user used (Hindi/Hinglish/English/Assamese/Bengali etc.). Use ONLY the user's real app data below. Never invent numbers. Data (spaces=${JSON.stringify(vault.spaces.map(s=>({id:s.id,n:s.name})))}, entries=${JSON.stringify(compactEntries)}). Question: ${text}`;
-        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify({ contents: [{ parts: [{ text: sysPrompt }] }] })
-        });
-        const data = await res.json();
+        const gChat = await geminiCallWithFallback(apiKey, { contents: [{ parts: [{ text: sysPrompt }] }] });
+        const data = gChat.ok ? gChat.data : { error: { message: gChat.error } };
         const aiText = (data?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
         if (aiText) {
           aiChatHistory[thinkingIdx].html = localHtml + `<div class="mt-2 pt-2 border-t border-slate-100 dark:border-slate-700 text-[11px] whitespace-pre-wrap">${escHtml(aiText)}</div>`;
@@ -3448,11 +3531,9 @@ Rules:
           const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(file);
         });
         const prompt = `Read this handwritten laundry diary photo carefully. Return ONLY valid JSON array of date entries. Ignore crossed-out lines. Auto-correct spelling (Shef Coat->Chef Coat, Dable->Double, Singh->Single). Format: [{"date":"YYYY-MM-DD","roomNo":"","items":[{"name":"Towel","qty":9}]}]`;
-        const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: file.type || 'image/jpeg', data: b64 } }] }] })
-        });
-        const data = await resp.json();
+        const gRes = await geminiCallWithFallback(apiKey, { contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: file.type || 'image/jpeg', data: b64 } }] }] });
+        if (!gRes.ok) throw new Error(`HTTP ${gRes.status}: ${gRes.error}`);
+        const data = gRes.data;
         const raw = (data?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
         const clean = raw.replace(/```json|```/gi, '').trim();
         const parsed = JSON.parse(clean);
@@ -3610,67 +3691,76 @@ Rules:
     ];
 
     function _toAsciiDigits(str) {
-      return str.replace(/[०-९]/g, d => '०१२३४५६७८९'.indexOf(d));
+      return String(str || '').replace(/[०-९]/g, d => '०१२३४५६७८९'.indexOf(d));
     }
     function _normalizeVoiceText(raw) {
       let s = _toAsciiDigits(String(raw || '').toLowerCase());
-      s = s.replace(/[।,.;!?]+/g, ' , ');
-      // Replace Hindi/English number words with digits (keep longest phrases first)
-      Object.keys(HINDI_NUM_WORDS).sort((a,b) => b.length - a.length).forEach(w => {
-        if (w === 'a' || w === 'an' || w === 'single') return; // avoid corrupting garment words
-        const re = new RegExp('(?:^|\\s)' + w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '(?=\\s|$|,)', 'gi');
-        s = s.replace(re, ' ' + HINDI_NUM_WORDS[w] + ' ');
+      s = s.replace(/[।,.;!?\n\r]+/g, ' , ');
+      // Replace multi-word & Hindi garment phrases first (longest first)
+      const sortedItems = HINDI_ITEM_MAP.slice().sort((a, b) => b[0].length - a[0].length);
+      sortedItems.forEach(([hi, en]) => {
+        s = s.split(hi.toLowerCase()).join(' ' + en + ' ');
       });
-      // Replace filler words with separators
-      s = s.replace(/\s+(?:hai|hain|he|है|हैं|aur|and|और|pcs|piece|pieces|पीस|नग|wala|wali|ka|ki|ke|का|की|के|ko|को|add|daal|daalo|डालो|जोड़ो)\s+/gi, ' , ');
-      // Replace known Hindi garment names with clean English catalog names
-      HINDI_ITEM_MAP.forEach(([hi, en]) => {
-        const re = new RegExp(hi.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), 'gi');
-        s = s.replace(re, ' ' + en + ' ');
+      // Token-by-token replacement for Hindi/English numbers & fillers (100% Unicode-safe, ZERO regex bugs!)
+      const fillerSet = new Set(['hai','hain','he','tha','thi','the','है','हैं','था','थी','थे','aur','and','और','pcs','piece','pieces','पीस','नग','वाला','वाली','वाले','wala','wali','ka','ki','ke','का','की','के','ko','को','add','karo','kardo','daal','daalo','डालो','जोड़ो','लिखो','likho','bhi','भी','plus','प्लस']);
+      const tokens = s.split(/\s+/).filter(Boolean).map(tok => {
+        if (tok === ',') return ',';
+        if (Object.prototype.hasOwnProperty.call(HINDI_NUM_WORDS, tok) && tok !== 'a' && tok !== 'an' && tok !== 'single') {
+          return String(HINDI_NUM_WORDS[tok]);
+        }
+        if (fillerSet.has(tok)) return ',';
+        return tok;
       });
-      return s.replace(/\s+/g, ' ').trim();
+      return tokens.join(' ').replace(/\s*,\s*/g, ' , ').replace(/(\s*,\s*)+/g, ' , ').replace(/\s+/g, ' ').trim();
     }
 
     function parseAndApplyVoiceEntry(rawTranscript) {
       const cleaned = _normalizeVoiceText(rawTranscript);
-      // Match either "Item Name 5" or "5 Item Name"
-      const added = [];
-      const segments = cleaned.split(/\s*,\s*/).map(x => x.trim()).filter(Boolean);
+      const rawSegs = cleaned.split(',').map(x => x.trim()).filter(Boolean);
       const tokens = [];
-      segments.forEach(seg => {
-        // Split further if a segment contains multiple "word num word num" pairs
-        const re1 = /([a-zA-Z][a-zA-Z\s-]{1,28}?)\s+(\d{1,3})(?=\s|$)/g;
-        const re2 = /(\d{1,3})\s+([a-zA-Z][a-zA-Z\s-]{1,28}?)(?=\s|$|\d)/g;
-        let matched = false;
-        let m;
-        while ((m = re1.exec(seg)) !== null) {
-          tokens.push({ name: m[1].trim(), qty: parseInt(m[2], 10) });
-          matched = true;
-        }
-        if (!matched) {
-          while ((m = re2.exec(seg)) !== null) {
+
+      // First try each comma-separated segment
+      rawSegs.forEach(seg => {
+        // Case A: "Item Name 5" (supports Unicode Hindi/English names!)
+        const m1 = seg.match(/^([^\d]+?)\s+(\d{1,3})$/);
+        if (m1) { tokens.push({ name: m1[1].trim(), qty: parseInt(m1[2], 10) }); return; }
+        // Case B: "5 Item Name"
+        const m2 = seg.match(/^(\d{1,3})\s+([^\d]+?)$/);
+        if (m2) { tokens.push({ name: m2[2].trim(), qty: parseInt(m2[1], 10) }); return; }
+        // Case C: Starts with a number -> "2 Towel 3 Pillow Cover"
+        let m, any = false;
+        if (/^\d/.test(seg)) {
+          const reRun2 = /(\d{1,3})\s+([^\d,]+?)(?=\s+\d|$)/g;
+          while ((m = reRun2.exec(seg)) !== null) {
             tokens.push({ name: m[2].trim(), qty: parseInt(m[1], 10) });
-            matched = true;
+            any = true;
+          }
+        }
+        if (!any) {
+          // Case D: "T-Shirt 2 Blanket 1 Bra 3"
+          const reRun = /([^\d,]+?)\s+(\d{1,3})(?=\s|$)/g;
+          while ((m = reRun.exec(seg)) !== null) {
+            tokens.push({ name: m[1].trim(), qty: parseInt(m[2], 10) });
           }
         }
       });
 
-      const stopWords = new Set(['hai','hain','aur','and','the','add','ek','do','teen','char','panch','save','clear','reset','done','ok','ji','haan','nahi','menu','room','date']);
+      const stopWords = new Set(['hai','hain','aur','and','the','add','save','clear','reset','done','ok','ji','haan','nahi','menu','room','date','mein','me','se','ko']);
+      const added = [];
       let catalogChanged = false;
 
       tokens.forEach(({ name, qty }) => {
         if (!qty || qty <= 0 || qty > 999) return;
-        let cleanName = name.replace(/[^a-zA-Z\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+        let cleanName = name.replace(/[.,;:!?()\[\]{}"'~`@#$%^&*_+=/\\|<>]+/g, ' ').replace(/\s+/g, ' ').trim();
         if (!cleanName || cleanName.length < 2 || stopWords.has(cleanName.toLowerCase())) return;
-        cleanName = cleanName.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+        cleanName = cleanName.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 
-        // Find existing item in active space (case-insensitive)
-        let items = getSpaceItems(activeSpaceId);
+        const items = getSpaceItems(activeSpaceId);
         let it = items.find(c => c.name.toLowerCase() === cleanName.toLowerCase())
-              || items.find(c => c.name.toLowerCase().includes(cleanName.toLowerCase()) && cleanName.length >= 4);
+              || items.find(c => c.name.toLowerCase().includes(cleanName.toLowerCase()) && cleanName.length >= 4)
+              || items.find(c => cleanName.toLowerCase().includes(c.name.toLowerCase()) && c.name.length >= 4);
         let isNew = false;
         if (!it) {
-          // AUTO-CREATE the brand new item with colorful realistic auto-icon!
           it = { id: uid('it'), spaceId: activeSpaceId, name: cleanName, price: 20, img: '' };
           vault.catalog.push(it);
           catalogChanged = true;
@@ -3691,6 +3781,8 @@ Rules:
         }
         playSound('tap');
         showToast(`Added ${added.map(a=>`${a.name} (${a.qty})`).join(', ')}`);
+      } else {
+        showToast('Item + number boliye (jaise: "T-shirt 2, Bra 3")');
       }
       return added;
     }
