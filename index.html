@@ -3223,7 +3223,7 @@ Rules:
     function sendAiQuick(q) { const inp = document.getElementById('aiChatInput'); if (inp) inp.value = q; sendDhobiAiMessage(); }
 
     function editSingleItemPrice(id) {
-      const it = vault.catalog.find(x => x.id === id);
+      const it = getSpaceItems(activeSpaceId).find(x => x.id === id) || Object.values(vault.spaceItems || {}).flat().find(x => x.id === id);
       if (!it) return;
       const nv = prompt(`"${it.name}" ka naya price (₹):`, String(it.price || 0));
       if (nv === null) return;
@@ -3329,8 +3329,8 @@ Rules:
             if (!nm || qv <= 0) return;
             let cat = getSpaceItems(targetSpaceId).find(c => c.name.toLowerCase() === nm.toLowerCase());
             if (!cat) {
-              cat = { id: uid('it'), spaceId: targetSpaceId, name: nm, price: 20, img: '' };
-              vault.catalog.push(cat);
+              cat = { id: uid('it'), name: nm, price: 20, customImg: null };
+              getSpaceItems(targetSpaceId).unshift(cat);
             }
             lines.push({ itemId: cat.id, name: cat.name, qty: qv, price: Number(cat.price) || 20 });
           });
@@ -3749,7 +3749,7 @@ User Question: ${text}`;
       ['स्वेटर','Sweaters'],['sweater','Sweaters'],
       ['ब्रा','Bra'],['bra','Bra'],
       ['बच्चों का कपड़ा','Kids Clothes'],['बच्चों की पैंट','Kid Pant'],['बच्चों की टी-शर्ट','Kid T-Shirt'],
-      ['अंडरवियर','Underwear'],['underware','Underwear'],['underwear','Underwear'],['रूमाल','Rumal'],['रुमाल','Rumal'],['rumal','Rumal'],['गंजी','Ganji'],['ganji','Ganji'],
+      ['अंडरवियर','Underwear'],['अंडर वेयर','Underwear'],['underware','Underwear'],['underwear','Underwear'],['रूमाल','Rumal'],['रुमाल','Rumal'],['रोमन','Rumal'],['रोमाल','Rumal'],['rumal','Rumal'],['गंजी','Ganji'],['ganji','Ganji'],['टीशर्ट','T-Shirt'],
       ['डुपट्टा','Dupatta'],['दुपट्टा','Dupatta'],['dupatta','Dupatta'],
       ['ड्रेस','Dress'],['dress','Dress'],['फ्राक','Frock'],['फ्रॉक','Frock'],['frock','Frock']
     ];
@@ -3825,8 +3825,8 @@ User Question: ${text}`;
               || items.find(c => cleanName.toLowerCase().includes(c.name.toLowerCase()) && c.name.length >= 4);
         let isNew = false;
         if (!it) {
-          it = { id: uid('it'), spaceId: activeSpaceId, name: cleanName, price: 20, img: '' };
-          vault.catalog.push(it);
+          it = { id: uid('it'), name: cleanName, price: 20, customImg: null };
+          getSpaceItems(activeSpaceId).unshift(it);
           catalogChanged = true;
           isNew = true;
         }
@@ -3902,11 +3902,21 @@ User Question: ${text}`;
 
       if (voiceEntryActive) {
         voiceEntryActive = false;
-        if (voiceEntryRec) { try { voiceEntryRec.stop(); } catch {} voiceEntryRec = null; }
+        if (voiceEntryRec) {
+          try { voiceEntryRec.onend = null; voiceEntryRec.onresult = null; voiceEntryRec.abort(); } catch {}
+          try { voiceEntryRec.stop(); } catch {}
+          voiceEntryRec = null;
+        }
         // Auto-apply any unapplied spoken text when user presses Stop!
         if (lastSpokenBuffer && lastSpokenBuffer.trim()) {
-          parseAndApplyVoiceEntry(lastSpokenBuffer);
-          lastSpokenBuffer = '';
+          try {
+            const addedOnStop = parseAndApplyVoiceEntry(lastSpokenBuffer);
+            if (addedOnStop.length && tr) tr.textContent = '✅ Added: ' + addedOnStop.map(a => `${a.name} (${a.qty})`).join(', ');
+            if (addedOnStop.length) lastSpokenBuffer = '';
+          } catch (err) {
+            console.error(err);
+            showToast('Voice error: ' + (err.message || 'Unknown'));
+          }
         }
         if (btn) btn.className = 'tap-spring px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm flex items-center gap-1.5 shrink-0';
         if (ic) ic.textContent = '🎤';
@@ -3935,9 +3945,19 @@ User Question: ${text}`;
             const res = e.results[i];
             if (res.isFinal) {
               const phrase = (res[0].transcript || '').trim();
+              if (!phrase) continue;
+              lastSpokenBuffer = phrase;
               if (tr) tr.textContent = '🗣️ "' + phrase + '"';
-              const added = parseAndApplyVoiceEntry(phrase);
-              if (!added.length) lastSpokenBuffer = (lastSpokenBuffer + ' ' + phrase).trim();
+              try {
+                const added = parseAndApplyVoiceEntry(phrase);
+                if (added.length) {
+                  if (tr) tr.textContent = '✅ Added: ' + added.map(a => `${a.name} (${a.qty})`).join(', ');
+                  lastSpokenBuffer = '';
+                }
+              } catch (err) {
+                console.error(err);
+                showToast('Voice error: ' + (err.message || 'Unknown'));
+              }
             } else {
               interim += res[0].transcript;
             }
