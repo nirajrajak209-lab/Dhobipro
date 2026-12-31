@@ -616,6 +616,27 @@
               </div>
             </div>
 
+            <!-- 🎤 LIVE CONTINUOUS VOICE ENTRY (Auto-adds new items & qty!) -->
+            <div class="rounded-2xl p-3.5 bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 border border-emerald-200/80 dark:border-emerald-800/60 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                  <button type="button" id="voiceEntryBtn" onclick="toggleVoiceEntry()" class="tap-spring px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm flex items-center gap-1.5 shrink-0">
+                    <span id="voiceEntryIcon">🎤</span>
+                    <span id="voiceEntryLabel">Bol Kar Entry</span>
+                  </button>
+                  <button type="button" id="voiceLangToggle" onclick="toggleVoiceEntryLang()" class="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 shrink-0">HI/EN</button>
+                  <p id="voiceEntryHint" class="text-[11px] font-semibold text-emerald-900 dark:text-emerald-200 truncate">Bolo: "T-shirt do, Blanket ek, Bra teen, Table cover do"</p>
+                </div>
+                <button type="button" id="voiceApplyTextBtn" onclick="toggleVoiceTextBox()" class="text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 underline shrink-0">Type/Paste</button>
+              </div>
+              <div id="voiceLiveTranscript" class="hidden px-3 py-2 rounded-xl bg-white/90 dark:bg-slate-900/90 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold text-slate-700 dark:text-slate-200"></div>
+              <div id="voiceCapturedChips" class="hidden flex flex-wrap gap-1.5"></div>
+              <div id="voiceManualBox" class="hidden flex gap-2">
+                <input id="voiceManualInput" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();applyManualVoiceText();}" placeholder="Jaise: t-shirt do, blanket ek, bra 3, table cover 2" class="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-xs font-semibold outline-none" />
+                <button type="button" onclick="applyManualVoiceText()" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold shrink-0">Add ✓</button>
+              </div>
+            </div>
+
             <!-- QUICK SEARCH PAST ENTRY (Jump/Edit by Date, Room, Name or Item) -->
             <div class="rounded-2xl p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 space-y-2">
               <div class="flex items-center gap-2">
@@ -949,9 +970,19 @@
       <div id="aiKeyBox" class="hidden px-4 py-3 bg-blue-50 dark:bg-blue-950/50 border-b border-blue-200/80 dark:border-blue-900 space-y-2 shrink-0">
         <p class="text-[11px] font-bold text-blue-900 dark:text-blue-200">Optional: Free Gemini Key jodne se kisi bhi language mein full AI + Photo Scan milega (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="underline">aistudio.google.com/apikey</a>). Bina key ke bhi Built-in Dhobi AI permanent kaam karta hai!</p>
         <div class="flex gap-2">
-          <input id="aiGeminiKeyInput" type="password" placeholder="Paste Gemini API key (AIza...)" class="flex-1 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 text-xs font-mono outline-none" />
+          <input id="aiGeminiKeyInput" type="password" placeholder="Paste Gemini key (AQ. ya AIza...)" class="flex-1 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 text-xs font-mono outline-none" />
           <button type="button" onclick="saveAiGeminiKey()" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-extrabold">Save</button>
+          <button type="button" onclick="testAiGeminiKey()" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold shrink-0">Test</button>
         </div>
+      </div>
+
+      <!-- Online / Offline Engine Switch -->
+      <div class="px-3 py-1.5 flex items-center justify-between gap-2 bg-slate-100/90 dark:bg-slate-800/80 border-b border-slate-200/70 dark:border-slate-700/70 shrink-0">
+        <div class="flex items-center gap-1 p-0.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+          <button type="button" id="aiModeOfflineBtn" onclick="setAiEngineMode('offline')" class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-blue-600 text-white">⚡ Offline (Fast)</button>
+          <button type="button" id="aiModeOnlineBtn" onclick="setAiEngineMode('online')" class="px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-slate-600 dark:text-slate-300">🌐 Online AI</button>
+        </div>
+        <span id="aiModeStatusPill" class="text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">0 API Key Needed</span>
       </div>
 
       <!-- Quick Prompt Chips -->
@@ -1599,18 +1630,39 @@
       e.totalQty = q; e.totalAmount = fromPaisa(p); return e;
     }
 
+    let _cloudSyncTimer = null;
+    let _cloudSyncPending = false;
+    async function _flushCloudSyncNow() {
+      if (!_cloudSyncPending || !currentUser || !vault) return;
+      if (!(currentUser.isCloud && fbDbMod && fbAuthMod && fbAuthMod.auth && fbAuthMod.auth.currentUser)) return;
+      _cloudSyncPending = false;
+      updateSyncUI('syncing', 'Syncing...');
+      try {
+        const ref = fbDbMod.doc(fbDbMod.db, 'users', fbAuthMod.auth.currentUser.uid, 'vault', 'main');
+        await fbDbMod.setDoc(ref, vault);
+        updateSyncUI('synced', 'Cloud Live');
+      } catch (e) {
+        _cloudSyncPending = true;
+        updateSyncUI('offline', 'Saved Local');
+      }
+    }
+    window.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') _flushCloudSyncNow(); });
+    window.addEventListener('beforeunload', () => { _flushCloudSyncNow(); });
+
     async function persistVault() {
       if (!currentUser || !vault) return;
       const key = getVaultKey(currentUser.uid);
-      safeLSSet(key, vault); idbSet(key, vault);
+      // Instant local save (< 5ms) so UI never waits on network!
+      safeLSSet(key, vault);
+      idbSet(key, vault);
       if (currentUser.isCloud && fbDbMod && fbAuthMod && fbAuthMod.auth && fbAuthMod.auth.currentUser) {
+        _cloudSyncPending = true;
         updateSyncUI('syncing', 'Saving...');
-        try {
-          const ref = fbDbMod.doc(fbDbMod.db, 'users', fbAuthMod.auth.currentUser.uid, 'vault', 'main');
-          await fbDbMod.setDoc(ref, JSON.parse(JSON.stringify(vault)));
-          updateSyncUI('synced', 'Cloud Live');
-        } catch (e) { updateSyncUI('offline', 'Saved Local'); }
-      } else { updateSyncUI('local', 'Local Vault'); }
+        clearTimeout(_cloudSyncTimer);
+        _cloudSyncTimer = setTimeout(_flushCloudSyncNow, 180);
+      } else {
+        updateSyncUI('local', 'Local Vault');
+      }
     }
 
     function updateSyncUI(state, text) {
@@ -1958,9 +2010,8 @@ Rules:
 5. Return ONLY valid JSON array (no markdown fences):
 [{"date":"2026-12-26","roomNo":"","items":[{"name":"Towel","qty":9}]}]`;
 
-        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+        const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
             generationConfig: { temperature: 0.1 }
@@ -2734,12 +2785,64 @@ Rules:
     }
     function changeLanguage(l) { currentLang = l; const p = safeLSGet(LS_PREFS,{})||{}; p.lang = l; safeLSSet(LS_PREFS, p); applyLanguageUI(); playSound('tap'); }
     function applyLanguageUI() {
-      const d = {
-        hinglish: { nav_qty:'Qty & Overview', nav_entry:'New Entry & Scan', nav_records:'Bills & History', nav_prices:'Bulk Price', nav_settings:'Settings' },
-        en: { nav_qty:'Qty & Dashboard', nav_entry:'New Entry & Scan', nav_records:'Bills & History', nav_prices:'Bulk Prices', nav_settings:'Settings' },
-        hi: { nav_qty:'मात्रा और डैशबोर्ड', nav_entry:'नई एंट्री व स्कैन', nav_records:'बिल और रिकॉर्ड', nav_prices:'एक साथ रेट बदलें', nav_settings:'सेटिंग्स' }
-      }[currentLang] || {};
+      const dicts = {
+        hinglish: {
+          nav_qty:'Qty & Overview', nav_entry:'New Entry & Scan', nav_records:'Bills & History', nav_prices:'Bulk Price', nav_settings:'Settings',
+          entry_title:'New Laundry Entry', entry_sub:'Manual count, voice entry, photo scan ya repeat last',
+          scan_btn:'📸 Scan Photo', repeat_btn:'⚡ Repeat Last', save_btn:'Save Entry ✓',
+          voice_btn:'Bol Kar Entry', bills_title:'Bills & History', prices_title:'1-Click Bulk Price Update',
+          pending:'⏳ Pending', paid:'✅ Paid', quick_add:'⚡ Turant Naya Kapda Add Karein (Auto Realistic Icon)',
+          counts_title:'Kapdon Ki Quantity Daalein', search_ph:'🔍 Purani entry khojein (date 28/12, room 209, towel, naam...)',
+          rec_search_ph:'Search room no, name, item, date...', print_btn:'🖨️ Print', prices_btn:'🏷️ Prices', ai_btn:'🤖 Ask AI', csv_btn:'📊 CSV'
+        },
+        en: {
+          nav_qty:'Qty & Dashboard', nav_entry:'New Entry & Scan', nav_records:'Bills & History', nav_prices:'Bulk Prices', nav_settings:'Settings',
+          entry_title:'New Laundry Entry', entry_sub:'Manual count, voice entry, photo scan or repeat last',
+          scan_btn:'📸 Scan Photo', repeat_btn:'⚡ Repeat Last', save_btn:'Save Entry ✓',
+          voice_btn:'Voice Entry', bills_title:'Bills & History', prices_title:'1-Click Bulk Price Update',
+          pending:'⏳ Pending', paid:'✅ Paid', quick_add:'⚡ Quick Add New Garment (Auto Realistic Icon)',
+          counts_title:'Enter Garment Quantities', search_ph:'🔍 Search past entry (date 28/12, room 209, towel, name...)',
+          rec_search_ph:'Search room no, name, item, date...', print_btn:'🖨️ Print', prices_btn:'🏷️ Prices', ai_btn:'🤖 Ask AI', csv_btn:'📊 CSV'
+        },
+        hi: {
+          nav_qty:'मात्रा व डैशबोर्ड', nav_entry:'नई एंट्री व स्कैन', nav_records:'बिल और इतिहास', nav_prices:'एक साथ रेट बदलें', nav_settings:'सेटिंग्स',
+          entry_title:'नई लॉन्ड्री एंट्री', entry_sub:'मैनुअल गिनती, बोलकर एंट्री, फोटो स्कैन या पिछली एंट्री दोहराएं',
+          scan_btn:'📸 फोटो स्कैन', repeat_btn:'⚡ पिछली दोहराएं', save_btn:'एंट्री सेव करें ✓',
+          voice_btn:'बोलकर एंट्री', bills_title:'बिल और इतिहास', prices_title:'1-क्लिक में सभी रेट बदलें',
+          pending:'⏳ बाकी (Pending)', paid:'✅ जमा (Paid)', quick_add:'⚡ तुरंत नया कपड़ा जोड़ें (ऑटो आइकन)',
+          counts_title:'कपड़ों की संख्या डालें', search_ph:'🔍 पुरानी एंट्री खोजें (तारीख, रूम 209, तौलिया, नाम...)',
+          rec_search_ph:'रूम नं., नाम, कपड़ा या तारीख खोजें...', print_btn:'🖨️ प्रिंट', prices_btn:'🏷️ रेट्स', ai_btn:'🤖 AI से पूछें', csv_btn:'📊 CSV'
+        }
+      };
+      const d = dicts[currentLang] || dicts.hinglish;
       document.querySelectorAll('[data-i18n]').forEach(el => { if (d[el.dataset.i18n]) el.textContent = d[el.dataset.i18n]; });
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el && v) el.textContent = v; };
+      const setPh = (id, v) => { const el = document.getElementById(id); if (el && v) el.placeholder = v; };
+      setTxt('entryViewTitle', d.entry_title);
+      setTxt('saveEntryBtnText', d.save_btn);
+      setTxt('voiceEntryLabel', d.voice_btn);
+      setTxt('stPendingBtn', d.pending);
+      setTxt('stPaidBtn', d.paid);
+      setPh('entryQuickSearch', d.search_ph);
+      setPh('recordSearch', d.rec_search_ph);
+      // Update main section headers safely
+      const billsH = document.querySelector('#view-records h3'); if (billsH) billsH.textContent = d.bills_title;
+      const pricesH = document.querySelector('#view-prices h3'); if (pricesH) pricesH.textContent = d.prices_title;
+      const entrySub = document.querySelector('#view-entry p.text-xs'); if (entrySub) entrySub.textContent = d.entry_sub;
+      // Update mobile bottom nav labels
+      const mNavLabels = { dashboard: currentLang==='hi'?'मात्रा':currentLang==='en'?'Qty':'Qty', entry: currentLang==='hi'?'एंट्री':'Entry', records: currentLang==='hi'?'बिल':'Bills', prices: currentLang==='hi'?'रेट':'Prices', settings: currentLang==='hi'?'सेटिंग':'Settings' };
+      document.querySelectorAll('#mobileNav button[data-tab]').forEach(b => {
+        const sp = b.querySelectorAll('span');
+        if (sp.length >= 2 && mNavLabels[b.dataset.tab]) sp[sp.length-1].textContent = mNavLabels[b.dataset.tab];
+      });
+      // Update desktop sidebar nav labels
+      document.querySelectorAll('aside nav button[data-tab]').forEach(b => {
+        const keyMap = { dashboard:'nav_qty', entry:'nav_entry', records:'nav_records', prices:'nav_prices', settings:'nav_settings' };
+        const t = d[keyMap[b.dataset.tab]];
+        if (!t) return;
+        const lbl = b.querySelector('[data-i18n]') || b.querySelectorAll('span')[1];
+        if (lbl) lbl.textContent = t;
+      });
     }
     async function toggleGst() { vault.profile.gstEnabled = !vault.profile.gstEnabled; playSound('tap'); await persistVault(); renderSettings(); }
     async function updateGstSettings() { vault.profile.gstPercent = Math.min(28, Math.max(0, Number(document.getElementById('gstPercentInput').value)||0)); await persistVault(); }
@@ -2950,17 +3053,53 @@ Rules:
       const box = document.getElementById('aiKeyBox');
       if (box) box.classList.toggle('hidden');
     }
+    function isValidGeminiKeyFormat(k) {
+      return typeof k === 'string' && (k.startsWith('AQ.') || k.startsWith('AIza')) && k.length >= 20;
+    }
     function saveAiGeminiKey() {
       const val = (document.getElementById('aiGeminiKeyInput').value || '').trim();
       if (!val) {
         localStorage.removeItem(LS_GEMINI_KEY);
-        showToast('Gemini key hatayi gayi (Built-in AI active rahega).');
-      } else {
-        localStorage.setItem(LS_GEMINI_KEY, val);
-        showToast('Gemini AI key save ho gayi! ✓');
+        updateAiModeBadge();
+        showToast('Gemini key hatayi gayi (Built-in Offline AI active rahega).');
+        document.getElementById('aiKeyBox').classList.add('hidden');
+        return;
       }
+      if (!isValidGeminiKeyFormat(val)) {
+        showToast('⚠️ Key AQ. ya AIza se start honi chahiye (aistudio.google.com/apikey).');
+        return;
+      }
+      localStorage.setItem(LS_GEMINI_KEY, val);
+      setAiEngineMode('online');
       updateAiModeBadge();
-      document.getElementById('aiKeyBox').classList.add('hidden');
+      showToast('Gemini API key save ho gayi! ✓ ("Test" se check karein)');
+    }
+    async function testAiGeminiKey() {
+      const val = ((document.getElementById('aiGeminiKeyInput') || {}).value || localStorage.getItem(LS_GEMINI_KEY) || '').trim();
+      if (!isValidGeminiKeyFormat(val)) return showToast('Pehle valid AQ. ya AIza key paste karein.');
+      showToast('Testing Gemini key...');
+      try {
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': val },
+          body: JSON.stringify({ contents: [{ parts: [{ text: 'Reply with OK only.' }] }] })
+        });
+        const data = await res.json();
+        if (res.ok && data?.candidates?.length) {
+          localStorage.setItem(LS_GEMINI_KEY, val);
+          setAiEngineMode('online');
+          pushAiMsg('<strong>✅ Gemini Key Working 100%!</strong> Aapka Online AI aur Photo Scan ready hai.');
+          showToast('✅ Gemini Key Working!');
+          document.getElementById('aiKeyBox').classList.add('hidden');
+        } else {
+          const msg = data?.error?.message || ('HTTP ' + res.status);
+          pushAiMsg(`<strong>⚠️ Gemini API Error (${res.status}):</strong><br>${escHtml(msg)}<br><span class="text-[10px] text-slate-500">Nayi key banane ke 1 minute baad dobara try karein (Google activate hone mein ~1 min leta hai).</span>`);
+          showToast('Key test failed: ' + res.status);
+        }
+      } catch (err) {
+        pushAiMsg('<strong>⚠️ Network/CORS Error:</strong> ' + escHtml(err.message || 'Check internet'));
+        showToast('Network error during test.');
+      }
     }
     function clearDhobiAiChat() {
       aiChatHistory = [];
@@ -3274,14 +3413,16 @@ Rules:
           it: (e.lines||[]).map(x => `${x.name}:${x.qty}`).join(',')
         }));
         const sysPrompt = `You are Dhobi AI, the built-in smart laundry assistant for DhobiPro Pro (by Niraj Rajak). Reply concisely in the EXACT same language the user used (Hindi/Hinglish/English/Assamese/Bengali etc.). Use ONLY the user's real app data below. Never invent numbers. Data (spaces=${JSON.stringify(vault.spaces.map(s=>({id:s.id,n:s.name})))}, entries=${JSON.stringify(compactEntries)}). Question: ${text}`;
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({ contents: [{ parts: [{ text: sysPrompt }] }] })
         });
         const data = await res.json();
         const aiText = (data?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
         if (aiText) {
           aiChatHistory[thinkingIdx].html = localHtml + `<div class="mt-2 pt-2 border-t border-slate-100 dark:border-slate-700 text-[11px] whitespace-pre-wrap">${escHtml(aiText)}</div>`;
+        } else if (data?.error?.message) {
+          aiChatHistory[thinkingIdx].html = localHtml + `<div class="mt-2 pt-2 border-t border-amber-200 text-[10px] text-amber-700">⚠️ Gemini: ${escHtml(data.error.message)}</div>`;
         } else {
           aiChatHistory[thinkingIdx].html = localHtml;
         }
@@ -3307,8 +3448,8 @@ Rules:
           const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(file);
         });
         const prompt = `Read this handwritten laundry diary photo carefully. Return ONLY valid JSON array of date entries. Ignore crossed-out lines. Auto-correct spelling (Shef Coat->Chef Coat, Dable->Double, Singh->Single). Format: [{"date":"YYYY-MM-DD","roomNo":"","items":[{"name":"Towel","qty":9}]}]`;
-        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+        const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: file.type || 'image/jpeg', data: b64 } }] }] })
         });
         const data = await resp.json();
@@ -3344,6 +3485,307 @@ Rules:
       aiRecognition.onend = () => { aiRecognition = null; if (btn) btn.textContent = '🎤'; };
       aiRecognition.onerror = () => { aiRecognition = null; if (btn) btn.textContent = '🎤'; showToast('Voice sunai nahi diya, dobara try karo.'); };
       aiRecognition.start();
+    }
+
+  
+    // ===================================================
+    // AI ENGINE MODE (Offline Permanent vs Online Optional Key)
+    // ===================================================
+    let aiEngineMode = localStorage.getItem('dhobipro_ai_engine_mode') || 'offline';
+    function setAiEngineMode(mode) {
+      aiEngineMode = mode === 'online' ? 'online' : 'offline';
+      localStorage.setItem('dhobipro_ai_engine_mode', aiEngineMode);
+      const offB = document.getElementById('aiModeOfflineBtn');
+      const onB = document.getElementById('aiModeOnlineBtn');
+      const pill = document.getElementById('aiModeStatusPill');
+      if (offB && onB) {
+        if (aiEngineMode === 'offline') {
+          offB.className = 'px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-blue-600 text-white';
+          onB.className = 'px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-slate-600 dark:text-slate-300';
+        } else {
+          onB.className = 'px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-emerald-600 text-white';
+          offB.className = 'px-2.5 py-1 rounded-lg text-[10px] font-extrabold text-slate-600 dark:text-slate-300';
+        }
+      }
+      const k = localStorage.getItem(LS_GEMINI_KEY) || '';
+      const validKey = isValidGeminiKeyFormat(k);
+      if (pill) {
+        if (aiEngineMode === 'offline') pill.textContent = 'Instant • Works for All Users';
+        else pill.textContent = validKey ? 'Gemini Connected ✓' : 'Add AQ./AIza key in ⚙️';
+      }
+      updateAiModeBadge();
+    }
+    const _origOpenDhobiAI = openDhobiAI;
+    openDhobiAI = function() { _origOpenDhobiAI(); setAiEngineMode(aiEngineMode); };
+
+    // Override sendDhobiAiMessage to respect Offline vs Online switch cleanly
+    const _origSendDhobiAiMessage = sendDhobiAiMessage;
+    sendDhobiAiMessage = async function() {
+      if (aiEngineMode === 'offline') {
+        const inp = document.getElementById('aiChatInput');
+        const text = (inp.value || '').trim();
+        if (!text) return;
+        inp.value = '';
+        aiChatHistory.push({ role: 'user', text });
+        saveAiChat(); renderAiChat();
+        pushAiMsg(runLocalDhobiAI(text));
+        return;
+      }
+      const k = localStorage.getItem(LS_GEMINI_KEY) || '';
+      if (!isValidGeminiKeyFormat(k)) {
+        const inp = document.getElementById('aiChatInput');
+        const text = (inp.value || '').trim();
+        if (!text) return;
+        inp.value = '';
+        aiChatHistory.push({ role: 'user', text });
+        saveAiChat(); renderAiChat();
+        pushAiMsg(runLocalDhobiAI(text) + `<div class="mt-2 pt-2 border-t border-slate-100 dark:border-slate-700 text-[10px] text-amber-700 dark:text-amber-300">ℹ️ Online Gemini ke liye ⚙️ mein apni Gemini key (<strong>AQ.</strong> ya <strong>AIza...</strong>) save karein (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" class="underline">aistudio.google.com/apikey</a>). Aapki key sirf aapke browser mein safe rahegi!</div>`);
+        return;
+      }
+      return _origSendDhobiAiMessage();
+    };
+
+    // ===================================================
+    // 🎤 CONTINUOUS VOICE ENTRY (AUTO-ADD NEW ITEMS + QTY)
+    // ===================================================
+    let voiceEntryRec = null;
+    let voiceEntryActive = false;
+    let voiceEntryLang = 'hi-IN';
+    let voiceProcessedCount = 0;
+
+    const HINDI_NUM_WORDS = {
+      'शून्य':0,'जीरो':0,'zero':0,
+      'एक':1,'ek':1,'one':1,'a':1,'an':1,'single':1,
+      'दो':2,'do':2,'two':2,
+      'तीन':3,'teen':3,'tin':3,'three':3,
+      'चार':4,'char':4,'chaar':4,'four':4,
+      'पांच':5,'पाँच':5,'panch':5,'paanch':5,'five':5,
+      'छह':6,'छः':6,'chhe':6,'chah':6,'che':6,'six':6,
+      'सात':7,'saat':7,'sat':7,'seven':7,
+      'आठ':8,'aath':8,'ath':8,'eight':8,
+      'नौ':9,'nau':9,'nine':9,
+      'दस':10,'das':10,'ten':10,
+      'ग्यारह':11,'gyarah':11,'eleven':11,
+      'बारह':12,'barah':12,'twelve':12,
+      'तेरह':13,'terah':13,'thirteen':13,
+      'चौदह':14,'chaudah':14,'fourteen':14,
+      'पंद्रह':15,'pandrah':15,'fifteen':15,
+      'सोलह':16,'solah':16,'sixteen':16,
+      'सत्रह':17,'satrah':17,'seventeen':17,
+      'अठारह':18,'atharah':18,'eighteen':18,
+      'उन्नीस':19,'unnees':19,'nineteen':19,
+      'बीस':20,'bees':20,'bis':20,'twenty':20,
+      'पच्चीस':25,'pachis':25,'twenty five':25,
+      'तीस':30,'tees':30,'thirty':30,
+      'चालीस':40,'chalis':40,'forty':40,
+      'पचास':50,'pachas':50,'fifty':50,
+      'सौ':100,'sau':100,'hundred':100
+    };
+    const HINDI_ITEM_MAP = [
+      ['डबल बेडशीट','Bedsheet Double'],['डबल बेड शीट','Bedsheet Double'],['double bed sheet','Bedsheet Double'],['double bedsheet','Bedsheet Double'],['dable bedsheet','Bedsheet Double'],
+      ['सिंगल बेडशीट','Bedsheet Single'],['सिंगल बेड शीट','Bedsheet Single'],['single bed sheet','Bedsheet Single'],['single bedsheet','Bedsheet Single'],['singh bedsheet','Bedsheet Single'],
+      ['डबल बेड कवर','Double Bed Cover'],['सिंगल बेड कवर','Single Bed Cover'],['टेबल कवर','Table Cover'],['table cover','Table Cover'],
+      ['बेडशीट','Bedsheet'],['बेड शीट','Bedsheet'],['चादर','Bedsheet'],['bed sheet','Bedsheet'],['bedsheet','Bedsheet'],
+      ['टी-शर्ट','T-Shirt'],['टी शर्ट','T-Shirt'],['t shirt','T-Shirt'],['tshirt','T-Shirt'],['t-shirt','T-Shirt'],
+      ['ब्लैंकेट','Blanket'],['कंबल','Blanket'],['blanket','Blanket'],
+      ['तौलिया','Towel'],['टॉवल','Towel'],['बड़ा तौलिया','Bath Towel'],['bath towel','Bath Towel'],['hand towel','Hand Towel'],['towel','Towel'],
+      ['तकिया कवर','Pillow Cover'],['पिलो कवर','Pillow Cover'],['पिलो','Pillow Cover'],['pillow cover','Pillow Cover'],['pillow','Pillow Cover'],
+      ['शेफ कोट','Chef Coat'],['shef coat','Chef Coat'],['chef coat','Chef Coat'],['किचन कोट','Kitchen Coat'],['kitchen coat','Kitchen Coat'],
+      ['पर्दा','Curtain'],['पर्दे','Curtain'],['curtain','Curtain'],
+      ['नैपकिन','Table Napkin'],['napkin','Table Napkin'],
+      ['बाथ मैट','Bath Mat'],['bath mat','Bath Mat'],
+      ['शर्ट','Shirt'],['shirt','Shirt'],
+      ['पैंट','Pant'],['पेंट','Pant'],['pant','Pant'],['pants','Pant'],
+      ['जींस','Jeans'],['jeans','Jeans'],
+      ['शॉर्ट्स','Shorts'],['हाफ पैंट','Shorts'],['shorts','Shorts'],
+      ['साड़ी','Saree'],['saree','Saree'],
+      ['कुर्ती','Kurti'],['कुर्ता','Kurta'],['kurti','Kurti'],
+      ['जैकेट','Jacket'],['कोट','Coat'],['jacket','Jacket'],
+      ['स्वेटर','Sweaters'],['sweater','Sweaters'],
+      ['ब्रा','Bra'],['bra','Bra'],
+      ['बच्चों का कपड़ा','Kids Clothes'],['बच्चों की पैंट','Kid Pant'],['बच्चों की टी-शर्ट','Kid T-Shirt'],
+      ['अंडरवियर','Underwear'],['underwear','Underwear'],
+      ['डुपट्टा','Dupatta'],['दुपट्टा','Dupatta'],['dupatta','Dupatta'],
+      ['ड्रेस','Dress'],['dress','Dress'],['फ्राक','Frock'],['फ्रॉक','Frock'],['frock','Frock']
+    ];
+
+    function _toAsciiDigits(str) {
+      return str.replace(/[०-९]/g, d => '०१२३४५६७८९'.indexOf(d));
+    }
+    function _normalizeVoiceText(raw) {
+      let s = _toAsciiDigits(String(raw || '').toLowerCase());
+      s = s.replace(/[।,.;!?]+/g, ' , ');
+      // Replace Hindi/English number words with digits (keep longest phrases first)
+      Object.keys(HINDI_NUM_WORDS).sort((a,b) => b.length - a.length).forEach(w => {
+        if (w === 'a' || w === 'an' || w === 'single') return; // avoid corrupting garment words
+        const re = new RegExp('(?:^|\\s)' + w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '(?=\\s|$|,)', 'gi');
+        s = s.replace(re, ' ' + HINDI_NUM_WORDS[w] + ' ');
+      });
+      // Replace filler words with separators
+      s = s.replace(/\s+(?:hai|hain|he|है|हैं|aur|and|और|pcs|piece|pieces|पीस|नग|wala|wali|ka|ki|ke|का|की|के|ko|को|add|daal|daalo|डालो|जोड़ो)\s+/gi, ' , ');
+      // Replace known Hindi garment names with clean English catalog names
+      HINDI_ITEM_MAP.forEach(([hi, en]) => {
+        const re = new RegExp(hi.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), 'gi');
+        s = s.replace(re, ' ' + en + ' ');
+      });
+      return s.replace(/\s+/g, ' ').trim();
+    }
+
+    function parseAndApplyVoiceEntry(rawTranscript) {
+      const cleaned = _normalizeVoiceText(rawTranscript);
+      // Match either "Item Name 5" or "5 Item Name"
+      const added = [];
+      const segments = cleaned.split(/\s*,\s*/).map(x => x.trim()).filter(Boolean);
+      const tokens = [];
+      segments.forEach(seg => {
+        // Split further if a segment contains multiple "word num word num" pairs
+        const re1 = /([a-zA-Z][a-zA-Z\s-]{1,28}?)\s+(\d{1,3})(?=\s|$)/g;
+        const re2 = /(\d{1,3})\s+([a-zA-Z][a-zA-Z\s-]{1,28}?)(?=\s|$|\d)/g;
+        let matched = false;
+        let m;
+        while ((m = re1.exec(seg)) !== null) {
+          tokens.push({ name: m[1].trim(), qty: parseInt(m[2], 10) });
+          matched = true;
+        }
+        if (!matched) {
+          while ((m = re2.exec(seg)) !== null) {
+            tokens.push({ name: m[2].trim(), qty: parseInt(m[1], 10) });
+            matched = true;
+          }
+        }
+      });
+
+      const stopWords = new Set(['hai','hain','aur','and','the','add','ek','do','teen','char','panch','save','clear','reset','done','ok','ji','haan','nahi','menu','room','date']);
+      let catalogChanged = false;
+
+      tokens.forEach(({ name, qty }) => {
+        if (!qty || qty <= 0 || qty > 999) return;
+        let cleanName = name.replace(/[^a-zA-Z\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!cleanName || cleanName.length < 2 || stopWords.has(cleanName.toLowerCase())) return;
+        cleanName = cleanName.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+
+        // Find existing item in active space (case-insensitive)
+        let items = getSpaceItems(activeSpaceId);
+        let it = items.find(c => c.name.toLowerCase() === cleanName.toLowerCase())
+              || items.find(c => c.name.toLowerCase().includes(cleanName.toLowerCase()) && cleanName.length >= 4);
+        let isNew = false;
+        if (!it) {
+          // AUTO-CREATE the brand new item with colorful realistic auto-icon!
+          it = { id: uid('it'), spaceId: activeSpaceId, name: cleanName, price: 20, img: '' };
+          vault.catalog.push(it);
+          catalogChanged = true;
+          isNew = true;
+        }
+        draftCounts[it.id] = (Number(draftCounts[it.id]) || 0) + qty;
+        added.push({ name: it.name, qty, total: draftCounts[it.id], isNew });
+      });
+
+      if (added.length) {
+        if (catalogChanged) persistVault();
+        renderEntryItemsGrid();
+        updateDraftTotals();
+        const chips = document.getElementById('voiceCapturedChips');
+        if (chips) {
+          chips.classList.remove('hidden');
+          chips.innerHTML += added.map(a => `<span class="px-2 py-1 rounded-full ${a.isNew?'bg-amber-100 text-amber-900 border border-amber-300':'bg-emerald-100 text-emerald-900 border border-emerald-300'} text-[10px] font-extrabold tabular">+ ${escHtml(a.name)}: ${a.qty}${a.isNew?' (NEW!)':''}</span>`).join('');
+        }
+        playSound('tap');
+        showToast(`Added ${added.map(a=>`${a.name} (${a.qty})`).join(', ')}`);
+      }
+      return added;
+    }
+
+    function toggleVoiceEntryLang() {
+      voiceEntryLang = voiceEntryLang === 'hi-IN' ? 'en-IN' : 'hi-IN';
+      const b = document.getElementById('voiceLangToggle');
+      if (b) b.textContent = voiceEntryLang === 'hi-IN' ? 'HI/EN' : 'EN';
+      showToast('Voice Language: ' + (voiceEntryLang === 'hi-IN' ? 'Hindi + Hinglish' : 'English'));
+      if (voiceEntryActive && voiceEntryRec) {
+        try { voiceEntryRec.stop(); } catch {}
+      }
+    }
+    function toggleVoiceTextBox() {
+      const box = document.getElementById('voiceManualBox');
+      if (box) box.classList.toggle('hidden');
+    }
+    function applyManualVoiceText() {
+      const inp = document.getElementById('voiceManualInput');
+      const txt = (inp.value || '').trim();
+      if (!txt) return;
+      const added = parseAndApplyVoiceEntry(txt);
+      if (added.length) inp.value = '';
+      else showToast('Samajh nahi aaya — jaise likho: "t-shirt 2, bra 3, blanket 1"');
+    }
+    function toggleVoiceEntry() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        showToast('Is browser mein live mic nahi hai — Type/Paste use karein!');
+        const box = document.getElementById('voiceManualBox');
+        if (box) box.classList.remove('hidden');
+        return;
+      }
+      const btn = document.getElementById('voiceEntryBtn');
+      const ic = document.getElementById('voiceEntryIcon');
+      const lbl = document.getElementById('voiceEntryLabel');
+      const tr = document.getElementById('voiceLiveTranscript');
+
+      if (voiceEntryActive) {
+        voiceEntryActive = false;
+        if (voiceEntryRec) { try { voiceEntryRec.stop(); } catch {} voiceEntryRec = null; }
+        if (btn) btn.className = 'tap-spring px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm flex items-center gap-1.5 shrink-0';
+        if (ic) ic.textContent = '🎤';
+        if (lbl) lbl.textContent = currentLang==='hi'?'बोलकर एंट्री':currentLang==='en'?'Voice Entry':'Bol Kar Entry';
+        return;
+      }
+
+      voiceEntryActive = true;
+      voiceProcessedCount = 0;
+      const chips = document.getElementById('voiceCapturedChips');
+      if (chips) { chips.innerHTML = ''; chips.classList.add('hidden'); }
+      if (tr) { tr.classList.remove('hidden'); tr.textContent = '🎙️ Sun raha hoon... boliye: "T-shirt do, Blanket ek, Bra teen"'; }
+      if (btn) btn.className = 'tap-spring px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-extrabold shadow-sm flex items-center gap-1.5 shrink-0 animate-pulse';
+      if (ic) ic.textContent = '⏹';
+      if (lbl) lbl.textContent = 'Stop Listening';
+
+      const startRec = () => {
+        if (!voiceEntryActive) return;
+        const rec = new SR();
+        rec.lang = voiceEntryLang;
+        rec.continuous = true;
+        rec.interimResults = true;
+        voiceEntryRec = rec;
+        let lastFinalIdx = 0;
+
+        rec.onresult = (e) => {
+          let interim = '';
+          for (let i = e.resultIndex; i < e.results.length; i++) {
+            const res = e.results[i];
+            if (res.isFinal) {
+              const phrase = res[0].transcript || '';
+              if (tr) tr.textContent = '🗣️ "' + phrase.trim() + '"';
+              parseAndApplyVoiceEntry(phrase);
+              lastFinalIdx = i + 1;
+            } else {
+              interim += res[0].transcript;
+            }
+          }
+          if (interim && tr) tr.textContent = '🎙️ ' + interim;
+        };
+        rec.onerror = (ev) => {
+          if (ev.error === 'not-allowed') {
+            voiceEntryActive = false;
+            showToast('Mic permission allow karein browser settings mein.');
+            if (btn) btn.className = 'tap-spring px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold shadow-sm flex items-center gap-1.5 shrink-0';
+            if (ic) ic.textContent = '🎤';
+            if (lbl) lbl.textContent = 'Bol Kar Entry';
+          }
+        };
+        rec.onend = () => {
+          if (voiceEntryActive) setTimeout(startRec, 180);
+        };
+        try { rec.start(); } catch {}
+      };
+      startRec();
     }
 
   </script>
