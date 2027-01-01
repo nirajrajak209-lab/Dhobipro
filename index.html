@@ -480,6 +480,9 @@
             </div>
 
             <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="forceCloudSync()" class="tap-spring inline-flex items-center gap-1 px-2.5 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/70 dark:border-emerald-800 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300" title="Sync Cloud Data">
+                <span>🔄</span><span class="hidden sm:inline">Sync</span>
+              </button>
               <button type="button" onclick="toggleTheme()" class="tap-spring w-9 h-9 rounded-xl surface-card flex items-center justify-center text-sm" title="Theme">
                 <span id="themeIcon">🌙</span>
               </button>
@@ -568,6 +571,13 @@
                 <span class="text-[11px] font-semibold text-slate-400">Daily pieces</span>
               </div>
               <div class="h-52"><canvas id="dailyChart"></canvas></div>
+              <div class="mt-4 pt-4 border-t border-slate-200/70 dark:border-slate-700/60">
+                <div class="flex items-center justify-between mb-2.5">
+                  <h4 class="text-xs font-extrabold text-slate-700 dark:text-slate-200">🍩 Item Share (Circle Graph)</h4>
+                  <span id="donutTotalLabel" class="text-[10px] font-bold text-slate-400 tabular">0 pcs</span>
+                </div>
+                <div id="itemDonutWrap" class="flex flex-col sm:flex-row items-center gap-4"></div>
+              </div>
             </div>
             <div class="lg:col-span-2 surface-card rounded-[1.5rem] p-4 lg:p-5">
               <div class="flex items-center justify-between mb-3">
@@ -1444,7 +1454,7 @@
         ['linear-gradient(135deg,#fce7f3,#f9a8d4)','#be185d','#831843']
       ];
       let h = 0;
-      const nm = String(s || 'item');
+      const nm = String(name || 'item');
       for (let i = 0; i < nm.length; i++) h = ((h << 5) - h + nm.charCodeAt(i)) | 0;
       const pal = palettes[Math.abs(h) % palettes.length];
       const shapeIdx = Math.abs(h >> 3) % 6;
@@ -2383,6 +2393,37 @@ Rules:
         });
       });
 
+      // Render Circle / Donut Graph for top item shares
+      const donutWrap = document.getElementById('itemDonutWrap');
+      const donutLbl = document.getElementById('donutTotalLabel');
+      if (donutWrap) {
+        const activeItems = list.filter(x => x[qtyScope] > 0);
+        const totalSum = activeItems.reduce((s, x) => s + x[qtyScope], 0);
+        if (donutLbl) donutLbl.textContent = totalSum.toLocaleString('en-IN') + ' pcs';
+        if (!activeItems.length || totalSum === 0) {
+          donutWrap.innerHTML = '<p class="text-[11px] text-slate-400 font-medium py-3">Is filter me koi data nahi hai.</p>';
+        } else {
+          const dColors = ['#2563eb','#10b981','#f59e0b','#8b5cf6','#ec4899','#06b6d4','#f97316','#64748b'];
+          const topD = activeItems.slice(0, 6);
+          const otherSum = activeItems.slice(6).reduce((s, x) => s + x[qtyScope], 0);
+          if (otherSum > 0) topD.push({ name: 'Other', [qtyScope]: otherSum });
+          const R = 42, C = 2 * Math.PI * R;
+          let offset = 0;
+          const segs = topD.map((d, i) => {
+            const valD = d[qtyScope];
+            const frac = valD / totalSum;
+            const len = Math.max(0.5, frac * C);
+            const col = dColors[i % dColors.length];
+            const el = `<circle cx="56" cy="56" r="${R}" fill="none" stroke="${col}" stroke-width="15" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" stroke-linecap="butt" />`;
+            offset += len;
+            return { el, name: d.name, val: valD, pct: Math.round(frac * 100), col };
+          });
+          const svg = `<svg viewBox="0 0 112 112" class="w-28 h-28 shrink-0 -rotate-90">${segs.map(s=>s.el).join('')}<text x="56" y="56" text-anchor="middle" dominant-baseline="central" class="rotate-90 origin-center fill-slate-800 dark:fill-white font-extrabold text-[13px]" style="transform-box:fill-box">${totalSum}</text></svg>`;
+          const legend = `<div class="flex-1 w-full grid grid-cols-2 gap-x-3 gap-y-1.5">${segs.map(s => `<div class="flex items-center gap-1.5 min-w-0 text-[11px]"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${s.col}"></span><span class="truncate font-bold text-slate-700 dark:text-slate-200">${escHtml(s.name)}</span><span class="ml-auto font-extrabold text-slate-500 tabular">${s.pct}%</span></div>`).join('')}</div>`;
+          donutWrap.innerHTML = svg + legend;
+        }
+      }
+
       const ec = document.getElementById('entitySummaryCard');
       if (sp.mode !== 'bulk') {
         const arr = Object.values(entMap).sort((a,b) => b.penP - a.penP || b.paisa - a.paisa);
@@ -3187,7 +3228,7 @@ Rules:
           }
           lastStatus = res.status;
           lastErr = data?.error?.message || ('HTTP ' + res.status);
-          if (res.status !== 404 && !/no longer available|not found|not supported/i.test(lastErr)) {
+          if (res.status !== 404 && res.status !== 503 && res.status !== 429 && !/no longer available|not found|not supported|high demand|overloaded/i.test(lastErr)) {
             return { ok: false, model, data, status: res.status, error: lastErr };
           }
         } catch (e) { lastErr = e.message || 'Network error'; }
@@ -4575,6 +4616,18 @@ Entries (${vault.entries.length} total, showing up to 120): ${JSON.stringify(com
       window.speechSynthesis.speak(u);
     }
 
+
+    async function forceCloudSync() {
+      playSound('tap');
+      showToast('🔄 Syncing with cloud...');
+      try {
+        await persistVault();
+        renderAll();
+        showToast('✅ Cloud data synced!');
+      } catch (e) {
+        showToast('Sync error: ' + (e.message || 'Offline'));
+      }
+    }
   </script>
 
   <!-- EDIT ITEM (NAME + PRICE) MODAL -->
