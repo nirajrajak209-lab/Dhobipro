@@ -2343,19 +2343,30 @@ Rules:
 
       const list = Object.values(stats).sort((a,b) => b[qtyScope] - a[qtyScope] || b.all - a.all);
       const maxV = Math.max(1, ...list.map(x => x[qtyScope]));
+      const scopeSum = Math.max(1, list.reduce((s, x) => s + x[qtyScope], 0));
       document.getElementById('qtyBreakdownGrid').innerHTML = list.map(it => {
-        const val = it[qtyScope], pct = Math.round((val / maxV) * 100);
-        return `<div class="garment-card p-3 rounded-2xl bg-slate-50/95 dark:bg-slate-800/60 border border-slate-200/75 dark:border-slate-700/60 flex items-center gap-3">
+        const val = it[qtyScope];
+        const barPct = val > 0 ? Math.max(6, Math.round((val / maxV) * 100)) : 0;
+        const sharePct = val > 0 ? Math.round((val / scopeSum) * 100) : 0;
+        const barColor = val === 0
+          ? 'bg-slate-300 dark:bg-slate-600'
+          : (barPct >= 75 ? 'bg-gradient-to-r from-blue-600 via-cyan-500 to-emerald-500'
+            : barPct >= 35 ? 'bg-gradient-to-r from-blue-500 to-cyan-400'
+            : 'bg-gradient-to-r from-indigo-500 to-sky-400');
+        return `<div class="garment-card p-3 sm:p-3.5 rounded-2xl bg-slate-50/95 dark:bg-slate-800/65 border border-slate-200/80 dark:border-slate-700/70 flex items-center gap-3 shadow-xs">
           ${renderItemBadgeHTML(it, 'w-12 h-12')}
           <div class="flex-1 min-w-0">
             <div class="flex items-center justify-between gap-2">
-              <p class="text-xs font-extrabold truncate">${escHtml(it.name)}</p>
-              <span class="text-lg font-extrabold tabular text-blue-700 dark:text-cyan-300 leading-none">${val}</span>
+              <p class="text-xs sm:text-sm font-extrabold truncate">${escHtml(it.name)}</p>
+              <div class="flex items-baseline gap-1.5 shrink-0">
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${val > 0 ? 'bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-cyan-300' : 'bg-slate-200/70 dark:bg-slate-700/60 text-slate-500'} tabular">${sharePct}%</span>
+                <span class="text-lg font-extrabold tabular text-blue-700 dark:text-cyan-300 leading-none">${val}</span>
+              </div>
             </div>
-            <div class="mt-1.5 h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-700 overflow-hidden">
-              <div class="h-full rounded-full bg-gradient-to-r from-blue-600 to-emerald-500 transition-all duration-500" style="width:${pct}%"></div>
+            <div class="mt-2 h-2.5 rounded-full bg-slate-200/90 dark:bg-slate-700/80 overflow-hidden shadow-inner relative">
+              <div class="qty-fill-bar h-full rounded-full ${barColor} transition-all duration-700 ease-out" data-target-width="${barPct}" style="width:0%"></div>
             </div>
-            <div class="mt-1 flex items-center justify-between text-[10px] font-semibold text-slate-500 dark:text-slate-400 tabular">
+            <div class="mt-1.5 flex items-center justify-between text-[10px] font-semibold text-slate-500 dark:text-slate-400 tabular">
               <span>Aaj: <strong class="text-slate-700 dark:text-slate-200">${it.today}</strong></span>
               <span>Mahina: <strong class="text-slate-700 dark:text-slate-200">${it.month}</strong></span>
               <span>Total: <strong class="text-slate-700 dark:text-slate-200">${it.all}</strong></span>
@@ -2363,6 +2374,14 @@ Rules:
           </div>
         </div>`;
       }).join('');
+      // Trigger smooth GPU fill animation from 0% -> actual % on every render!
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          document.querySelectorAll('#qtyBreakdownGrid .qty-fill-bar').forEach(el => {
+            el.style.width = (el.getAttribute('data-target-width') || '0') + '%';
+          });
+        });
+      });
 
       const ec = document.getElementById('entitySummaryCard');
       if (sp.mode !== 'bulk') {
